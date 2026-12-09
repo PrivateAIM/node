@@ -1,6 +1,6 @@
 # Conventions
 
-Mirrors the FLAME Hub repo. Only the deltas worth restating are below.
+Mirrors authup/authup. Only the deltas worth restating are below.
 
 ## Commit Messages
 

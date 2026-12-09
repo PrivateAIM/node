@@ -3,7 +3,7 @@
 ## Framework
 
 **Vitest** with SWC transpilation (`unplugin-swc`) for fast TypeScript compilation —
-identical to the Hub repo.
+identical to authup/authup.
 
 ## Running Tests
 

@@ -3,7 +3,7 @@
 ## Monorepo Overview
 
 npm-workspaces monorepo with two workspace roots: `apps/*` and `packages/*`. Nx
-orchestrates build/test/lint with dependency-aware caching. Mirrors the FLAME Hub repo.
+orchestrates build/test/lint with dependency-aware caching. Mirrors authup/authup.
 
 ## Applications
 
