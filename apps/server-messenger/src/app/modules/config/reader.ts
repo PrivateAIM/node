@@ -14,7 +14,7 @@ function assertNotBlank(raw: string, name: string): void {
     }
 }
 
-// Upstream: authup/authup#TBD (server-config-kit: reject a set but blank value)
+// Upstream: authup/authup#4056 (server-config-kit: reject a set but blank value)
 // The kit readers skip a blank value; a set but blank variable is a misconfiguration
 // and must fail startup naming the variable, not fall back to the default.
 

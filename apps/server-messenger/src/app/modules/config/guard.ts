@@ -18,7 +18,7 @@ import type { Config } from './types.ts';
  * degrade `mountAuthorizationMiddleware` to its fake-identity mode) and have no usable
  * end-to-end key.
  */
-// Upstream: authup/authup#TBD
+// Upstream: authup/authup#4056 (server-config-kit: required-in-production entries)
 const PRODUCTION_REQUIRED_ENV: string[] = [
     CONFIG_SCHEMA.authupURL,
     CONFIG_SCHEMA.clientId,

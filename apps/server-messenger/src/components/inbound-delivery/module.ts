@@ -103,7 +103,7 @@ export function createInboundDeliveryComponent(ctx: InboundDeliveryComponentCont
         await inner.start();
     };
 
-    // Upstream: tada5hi/hubwire#TBD
+    // Upstream: tada5hi/hubwire#47 (run an interval pass now)
     // Run a pass now: abort a pass that only waits in its long-poll pull, never one that
     // decrypts, delivers or acks (the next pass follows it right away anyway), and cut the
     // wait between passes short.
