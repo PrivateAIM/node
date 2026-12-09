@@ -9,8 +9,8 @@ import { PermissionEvaluator } from '@authup/access';
 import { setRequestEnv, useRequestIdentity } from '@privateaim/server-http-kit';
 import type { App } from 'routup';
 import { defineCoreHandler } from 'routup';
-import type { CallerIdentity, IPermissionCheckGateway } from '../../../core/authz/index.ts';
-import { HttpPermissionProvider } from '../../authz/index.ts';
+import type { CallerIdentity, IPermissionCheckGateway } from '../../../../core/authz/index.ts';
+import { HttpPermissionProvider } from '../../../authz/index.ts';
 
 /**
  * Overrides the request permission evaluator so `useRequestPermissionEvaluator().evaluate()`

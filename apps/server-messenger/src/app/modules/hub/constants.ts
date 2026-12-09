@@ -5,4 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-export * from './module.ts';
+import { TypedToken } from 'eldin';
+import type { IHubClient } from '../../../core/hub/index.ts';
+
+export const HubInjectionKey = new TypedToken<IHubClient>('HubClient');

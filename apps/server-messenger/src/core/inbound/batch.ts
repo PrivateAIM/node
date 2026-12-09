@@ -5,39 +5,25 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { Message, MessagePullResponse } from '@privateaim/messenger-kit';
+import type { Message } from '@privateaim/messenger-kit';
 import { InboundProcessingError } from './errors.ts';
-import type { InboundDeliveryDeps, InboundProcessorOptions } from './types.ts';
+import type { InboundBatchOptions, InboundDeliveryDeps } from './types.ts';
 
-const DEFAULT_PULL_LIMIT = 50;
-const DEFAULT_WAIT_MS = 20_000;
-const DEFAULT_ERROR_BACKOFF_MS = 1_000;
 const DEFAULT_MAX_ATTEMPTS = 5;
 
 /**
- * Drives the inbound side of the messenger: pull this node's pending ciphertext from the Hub,
- * resolve each message's **sender** node key, decrypt it (S1), and fan it out to the
- * analysis's local webhooks (S6). Two pull triggers feed the same pipeline:
- *
- * - **wakeup** — a payload-free `messagePending` SSE signal triggers an immediate backlog
- *   drain (coalesced single-flight, so a burst of signals collapses into one drain);
- * - **long-poll fallback** — a background loop parks on `pull({ wait })` to catch anything a
- *   missed wakeup would otherwise leave sitting until the next signal.
+ * The inbound side of the messenger, one pulled batch at a time: resolve each message's
+ * **sender** node key, decrypt it (S1), and fan it out to the analysis's local webhooks (S6).
+ * When to pull is decided outside core (the `inbound-delivery` component).
  *
  * Delivery is delete-on-ack at-least-once: only successfully delivered messages are acked,
  * so a transient failure is retried on the next pull. A per-message failure (no
  * `analysisId`, unknown sender, decrypt/parse error) is isolated — logged and skipped, never
  * fatal to the batch — and left unacked for redelivery. The receiving SDK dedupes by its own
- * `meta.id`, so an occasional duplicate from concurrent triggers is harmless.
+ * `meta.id`, so an occasional duplicate is harmless.
  */
-export class InboundDeliveryProcessor {
+export class InboundBatchProcessor {
     protected deps: InboundDeliveryDeps;
-
-    protected pullLimit: number;
-
-    protected waitMs: number;
-
-    protected errorBackoffMs: number;
 
     protected maxAttempts: number;
 
@@ -47,73 +33,16 @@ export class InboundDeliveryProcessor {
     /** messages dead-lettered (acked to drop) — exposed for metrics/observability */
     protected dropped = 0;
 
-    protected running = false;
-
-    protected unsubscribe: (() => void) | undefined;
-
-    protected fallbackLoop: Promise<void> | undefined;
-
-    protected wakeupInFlight: Promise<void> | undefined;
-
-    protected wakeupPending = false;
-
-    /** Aborted by {@link stop}: cancels the parked long-poll pull and the error backoff. */
-    protected stopController: AbortController | undefined;
-
     private readonly decoder = new TextDecoder();
 
-    constructor(deps: InboundDeliveryDeps, options: InboundProcessorOptions = {}) {
+    constructor(deps: InboundDeliveryDeps, options: InboundBatchOptions = {}) {
         this.deps = deps;
-        this.pullLimit = options.pullLimit ?? DEFAULT_PULL_LIMIT;
-        this.waitMs = options.waitMs ?? DEFAULT_WAIT_MS;
-        this.errorBackoffMs = options.errorBackoffMs ?? DEFAULT_ERROR_BACKOFF_MS;
         this.maxAttempts = Math.max(1, options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS);
     }
 
     /** Count of messages dead-lettered (dropped via ack) so far — for metrics/tests. */
     get droppedCount(): number {
         return this.dropped;
-    }
-
-    /** Subscribe to Hub wakeups and start the long-poll fallback loop. Idempotent. */
-    start(): void {
-        if (this.running) {
-            return;
-        }
-
-        this.running = true;
-        this.stopController = new AbortController();
-        this.unsubscribe = this.deps.hub.onWakeup(() => this.onWakeupSignal());
-        this.fallbackLoop = this.runFallbackLoop(this.stopController.signal);
-    }
-
-    /** Unsubscribe, unblock the long-poll, and await both triggers settling. Idempotent. */
-    async stop(): Promise<void> {
-        if (!this.running) {
-            return;
-        }
-
-        this.running = false;
-
-        this.unsubscribe?.();
-        this.unsubscribe = undefined;
-
-        // abort the fallback loop's long-poll pull instead of leaving it open up to waitMs
-        this.stopController?.abort();
-        this.stopController = undefined;
-
-        const inFlight = this.wakeupInFlight;
-        const loop = this.fallbackLoop;
-
-        this.fallbackLoop = undefined;
-
-        await inFlight?.catch(() => undefined);
-        await loop?.catch(() => undefined);
-    }
-
-    /** Resolve once the current wakeup-triggered drain has settled (diagnostic / test aid). */
-    async whenIdle(): Promise<void> {
-        await this.wakeupInFlight?.catch(() => undefined);
     }
 
     /**
@@ -185,82 +114,6 @@ export class InboundDeliveryProcessor {
         return false;
     }
 
-    /** Drain the backlog: pull (no wait) and process repeatedly until the mailbox is empty. */
-    protected async drainBacklog(): Promise<void> {
-        while (this.running) {
-            const { messages } = await this.deps.hub.pull({ limit: this.pullLimit });
-
-            if (messages.length === 0) {
-                return;
-            }
-
-            await this.processBatch(messages);
-
-            if (messages.length < this.pullLimit) {
-                return;
-            }
-        }
-    }
-
-    /** Coalesce wakeup signals into a single in-flight backlog drain. */
-    protected onWakeupSignal(): void {
-        if (this.wakeupInFlight) {
-            this.wakeupPending = true;
-
-            return;
-        }
-
-        this.wakeupInFlight = this.drainBacklog()
-            .catch((error) => {
-                this.deps.logger?.warn(`Inbound wakeup drain failed: ${(error as Error).message}`);
-            })
-            .finally(() => {
-                this.wakeupInFlight = undefined;
-
-                if (!(this.wakeupPending && this.running)) {
-                    return;
-                }
-
-                this.wakeupPending = false;
-                this.onWakeupSignal();
-            });
-    }
-
-    /** Long-poll the Hub as a fallback for missed wakeups until {@link stop}. */
-    protected async runFallbackLoop(signal: AbortSignal): Promise<void> {
-        const stopped = new Promise<void>((resolve) => {
-            signal.addEventListener('abort', () => resolve(), { once: true });
-        });
-
-        while (this.running) {
-            let result: MessagePullResponse;
-
-            try {
-                result = await this.deps.hub.pull(
-                    { limit: this.pullLimit, wait: this.waitMs },
-                    { signal },
-                );
-            } catch (error) {
-                if (!this.running) {
-                    return;
-                }
-
-                this.deps.logger?.warn(`Inbound long-poll failed: ${(error as Error).message}`);
-                await Promise.race([this.sleep(this.errorBackoffMs), stopped]);
-
-                continue;
-            }
-
-            if (!this.running) {
-                return;
-            }
-
-            if (result.messages.length > 0) {
-                await this.processBatch(result.messages);
-            }
-        }
-    }
-
     /**
      * Decrypt one inbound message and deliver it to the analysis's webhooks. Throws an
      * {@link InboundProcessingError} tagged `permanent` for failures that cannot succeed on
@@ -318,11 +171,5 @@ export class InboundDeliveryProcessor {
         }
 
         return sender.publicKey;
-    }
-
-    protected sleep(ms: number): Promise<void> {
-        return new Promise((resolve) => {
-            setTimeout(resolve, ms);
-        });
     }
 }

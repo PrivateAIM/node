@@ -5,8 +5,9 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { resolveSchemaEnvNames } from '@authup/server-config-kit';
 import { EnvironmentName } from '@privateaim/server-kit';
-import { EnvironmentInputKey } from './constants.ts';
+import { CONFIG_SCHEMA } from './constants.ts';
 import type { Config } from './types.ts';
 
 /**
@@ -17,13 +18,14 @@ import type { Config } from './types.ts';
  * degrade `mountAuthorizationMiddleware` to its fake-identity mode) and have no usable
  * end-to-end key.
  */
-const PRODUCTION_REQUIRED_ENV: EnvironmentInputKey[] = [
-    EnvironmentInputKey.AUTHUP_URL,
-    EnvironmentInputKey.CLIENT_ID,
-    EnvironmentInputKey.CLIENT_SECRET,
-    EnvironmentInputKey.REALM,
-    EnvironmentInputKey.NODE_PRIVATE_KEY,
-];
+// Upstream: authup/authup#4056 (server-config-kit: required-in-production entries)
+const PRODUCTION_REQUIRED_ENV: string[] = [
+    CONFIG_SCHEMA.authupURL,
+    CONFIG_SCHEMA.clientId,
+    CONFIG_SCHEMA.clientSecret,
+    CONFIG_SCHEMA.realm,
+    CONFIG_SCHEMA.nodePrivateKey,
+].flatMap((entry) => resolveSchemaEnvNames(entry));
 
 /**
  * Fail fast when the messenger is started in **production** without the security stack

@@ -37,6 +37,7 @@
     "scripts": {
         "build": "npx nx run-many -t build",
         "test": "npx nx run-many -t test",
+        "check:types": "npx nx run-many -t check:types",
         "lint": "eslint",
         "lint:fix": "npm run lint -- --fix",
         "prepare": "husky"

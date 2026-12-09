@@ -1,0 +1,190 @@
+/*
+ * Copyright (c) 2026.
+ * Author Peter Placzek (tada5hi)
+ * For the full copyright and license information,
+ * view the LICENSE file that was distributed with this source code.
+ */
+
+import {
+    describe,
+    expect,
+    it,
+    vi,
+} from 'vitest';
+import { createInboundDeliveryComponent } from '../../../src/components/index.ts';
+import { InboundBatchProcessor } from '../../../src/core/inbound/index.ts';
+import { FakeInboundCryptoService } from '../core/inbound/fake-crypto-service.ts';
+import { FakeDeliveryService } from '../core/inbound/fake-delivery-service.ts';
+import { FakeInboundHubClient } from '../core/inbound/fake-hub.ts';
+import {
+    MESSAGE_BODY,
+    SELF,
+    SENDER,
+    inboundMessage,
+} from '../core/inbound/fixtures.ts';
+import { FakeParticipantResolver } from '../core/messaging/fake-participant-resolver.ts';
+
+/**
+ * Longer than any test may run: a case that passes cannot have waited out the long-poll
+ * budget or the error backoff.
+ */
+const NEVER_MS = 60_000;
+
+function setup(options: { waitMs?: number, errorBackoffMs?: number } = {}) {
+    const hub = new FakeInboundHubClient();
+    const crypto = new FakeInboundCryptoService();
+    const resolver = new FakeParticipantResolver();
+    const delivery = new FakeDeliveryService();
+
+    resolver.participantsByAnalysis.set('a1', [SELF, SENDER]);
+    crypto.plaintextByPayload.set('cipher-1', JSON.stringify(MESSAGE_BODY));
+
+    const processor = new InboundBatchProcessor(
+        {
+            hub,
+            crypto,
+            resolver,
+            delivery,
+        },
+        { maxAttempts: 3 },
+    );
+
+    const component = createInboundDeliveryComponent({
+        hub,
+        processor,
+        waitMs: options.waitMs ?? 50,
+        errorBackoffMs: options.errorBackoffMs ?? 5,
+    });
+
+    return {
+        hub,
+        delivery,
+        component,
+    };
+}
+
+async function shutdown(component: ReturnType<typeof setup>['component']): Promise<void> {
+    await component.stop();
+    await component.settled?.();
+}
+
+describe('components/inbound-delivery', () => {
+    it('drains the backlog on a wakeup, then unsubscribes on stop', async () => {
+        const {
+            hub,
+            delivery,
+            component,
+        } = setup();
+
+        // start with an empty mailbox so the long-poll pull parks; the wakeup is what
+        // picks up the message seeded afterwards.
+        void component.start();
+        expect(hub.wakeupListenerCount).toBe(1);
+
+        hub.pullBatches.push([inboundMessage()]);
+        hub.emitWakeup({ type: 'client', id: 'client-self' });
+        await vi.waitFor(() => {
+            expect(hub.acked).toHaveLength(1);
+        });
+
+        expect(delivery.delivered).toEqual([{ analysisId: 'a1', message: MESSAGE_BODY }]);
+        expect(hub.acked).toEqual([['msg-1']]);
+
+        await shutdown(component);
+        expect(hub.wakeupListenerCount).toBe(0);
+    });
+
+    it('delivers and acks a backlog via the long-poll fallback, without any wakeup', async () => {
+        const {
+            hub,
+            delivery,
+            component,
+        } = setup();
+
+        hub.pullBatches.push([inboundMessage()]);
+
+        // no emitWakeup: the long-poll pull({ wait }) must catch the pending message
+        void component.start();
+
+        await vi.waitFor(() => {
+            expect(delivery.delivered).toEqual([{ analysisId: 'a1', message: MESSAGE_BODY }]);
+        });
+        expect(hub.acked).toEqual([['msg-1']]);
+
+        await shutdown(component);
+    });
+
+    it('aborts the parked long-poll pull on stop', async () => {
+        const { hub, component } = setup();
+
+        void component.start();
+
+        // the pass parks on pull({ wait }) against the empty mailbox
+        await vi.waitFor(() => {
+            expect(hub.pullSignals).toHaveLength(1);
+        });
+
+        const [signal] = hub.pullSignals;
+
+        expect(signal?.aborted).toBe(false);
+
+        // the fake never releases the parked pull on its own: the component only settles
+        // because stop() aborts the request through the forwarded signal
+        await shutdown(component);
+
+        expect(signal?.aborted).toBe(true);
+        expect(hub.pullSignals).toHaveLength(1);
+    });
+
+    it('delivers at once on a wakeup while the long-poll pull is parked', async () => {
+        const {
+            hub,
+            delivery,
+            component,
+        } = setup({ waitMs: NEVER_MS, errorBackoffMs: NEVER_MS });
+
+        void component.start();
+
+        // the first pull parks until aborted
+        await vi.waitFor(() => {
+            expect(hub.pullSignals).toHaveLength(1);
+        });
+
+        const [parked] = hub.pullSignals;
+
+        hub.pullBatches.push([inboundMessage()]);
+        hub.emitWakeup({ type: 'client', id: 'client-self' });
+
+        // well inside the long-poll budget and the backoff
+        await vi.waitFor(() => {
+            expect(hub.acked).toEqual([['msg-1']]);
+        });
+        expect(delivery.delivered).toEqual([{ analysisId: 'a1', message: MESSAGE_BODY }]);
+        expect(parked?.aborted).toBe(true);
+
+        await shutdown(component);
+    });
+
+    it('runs a pass at once on a wakeup during the error backoff', async () => {
+        const { hub, component } = setup({ waitMs: NEVER_MS, errorBackoffMs: NEVER_MS });
+
+        hub.pullFailures.push(new Error('hub unreachable'));
+
+        void component.start();
+
+        // the first pull failed: the loop now waits out the error backoff
+        await vi.waitFor(() => {
+            expect(component.status().lastErrorAt).toBeDefined();
+        });
+        expect(hub.pullSignals).toHaveLength(1);
+
+        hub.emitWakeup({ type: 'client', id: 'client-self' });
+
+        // a second pull follows at once, not after the backoff
+        await vi.waitFor(() => {
+            expect(hub.pullSignals).toHaveLength(2);
+        });
+
+        await shutdown(component);
+    });
+});

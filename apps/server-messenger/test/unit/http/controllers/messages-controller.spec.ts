@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { ForbiddenError } from '@ebec/http';
+import { PermissionDeniedError } from '@privateaim/errors';
 import { PermissionName } from '@privateaim/kit';
 import type { RequestIdentity } from '@privateaim/server-http-kit';
 import type { IAppEvent } from 'routup';
@@ -142,12 +142,12 @@ describe('adapters/http/controllers/messages', () => {
         const { controller, hub } = setup();
         const { event } = createEvent({
             check: async () => {
-                throw new ForbiddenError('denied');
+                throw new PermissionDeniedError('denied');
             },
         });
 
         await expect(controller.send('a1', { recipients: ['node-b'], message: { a: 1 } }, event))
-            .rejects.toBeInstanceOf(ForbiddenError);
+            .rejects.toBeInstanceOf(PermissionDeniedError);
         expect(hub.sends).toEqual([]);
     });
 
@@ -163,7 +163,7 @@ describe('adapters/http/controllers/messages', () => {
         });
 
         await expect(controller.send('a1', { recipients: ['node-b'], message: { a: 1 } }, event))
-            .rejects.toBeInstanceOf(ForbiddenError);
+            .rejects.toBeInstanceOf(PermissionDeniedError);
         expect(hub.sends).toEqual([]);
     });
 

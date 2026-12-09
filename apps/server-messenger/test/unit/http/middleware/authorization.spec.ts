@@ -15,13 +15,13 @@ import {
 } from '@privateaim/server-http-kit';
 import { App, defineCoreHandler } from 'routup';
 import { describe, expect, it } from 'vitest';
+import type { AuthorizationMiddlewareTokenVerifier } from '../../../../src/adapters/http/middleware/index.ts';
 import {
+    mountPermissionChecker,
     withoutAuthorizationCatalog,
     withoutIntrospectionPermissions,
-} from '../../../../src/adapters/http/middleware/authorization.ts';
-import { mountPermissionChecker } from '../../../../src/adapters/http/middleware/permission-checker.ts';
-import type { AuthorizationMiddlewareTokenVerifier } from '../../../../src/adapters/http/middleware/types.ts';
-import { FakePermissionCheckGateway } from '../authz/fake-permission-gateway.ts';
+} from '../../../../src/adapters/http/middleware/index.ts';
+import { FakePermissionCheckGateway } from '../../adapters/authz/fake-permission-gateway.ts';
 
 /**
  * A verifier answering a `global`-scope client token that carries introspection grants:
@@ -73,7 +73,7 @@ function request(app: App) {
     return app.fetch(new Request('http://localhost/check', { headers: { authorization: 'Bearer a.b.c' } }));
 }
 
-describe('adapters/http/middleware/authorization', () => {
+describe('adapters/http/middleware/built-in/authorization', () => {
     it('fails every authenticated request without the shim when the catalog is unreadable', async () => {
         const { app, gateway } = createApp({ shim: false });
 

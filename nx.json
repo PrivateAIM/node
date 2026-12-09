@@ -6,6 +6,9 @@
       ],
       "cache": true
     },
+    "check:types": {
+      "cache": true
+    },
     "lint": {
       "cache": true
     },

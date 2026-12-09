@@ -7,13 +7,15 @@
 
 import type { IContainer } from 'eldin';
 import { AnalysisMessageController } from '../../../adapters/http/controllers/messages/index.ts';
-import { ComponentsInjectionKey } from '../components/constants.ts';
 import { CoreClientInjectionKey } from '../core-client/constants.ts';
+import { CryptoInjectionKey } from '../crypto/constants.ts';
+import { DeliveryInjectionKey } from '../delivery/constants.ts';
+import { HubInjectionKey } from '../hub/constants.ts';
 
 export function createControllers(container: IContainer): Record<string, any>[] {
-    const delivery = container.resolve(ComponentsInjectionKey.Delivery);
-    const crypto = container.resolve(ComponentsInjectionKey.Crypto);
-    const hub = container.resolve(ComponentsInjectionKey.HubClient);
+    const delivery = container.resolve(DeliveryInjectionKey);
+    const crypto = container.resolve(CryptoInjectionKey);
+    const hub = container.resolve(HubInjectionKey);
     const resolver = container.resolve(CoreClientInjectionKey.ParticipantResolver);
     const analyses = container.resolve(CoreClientInjectionKey.AnalysisClientLookup);
 

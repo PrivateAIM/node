@@ -2,9 +2,10 @@
 
 FLAME Node is a monorepo for the **node-side** (data-station) services of the FLAME
 platform — a privacy-preserving analytics infrastructure. It is the counterpart to the
-central [Hub](https://github.com/PrivateAIM/hub) repo and deliberately mirrors its
-conventions: an npm-workspaces monorepo orchestrated by Nx, TypeScript throughout, built
-with tsdown (+ tsc for service types). Services follow a hexagonal (ports & adapters)
+central [Hub](https://github.com/PrivateAIM/hub) repo. [authup/authup](https://github.com/authup/authup)
+is the reference for code shape, libraries and conventions; the Hub is the reference for wire
+contracts and the choice of `@privateaim/*` packages. It is an npm-workspaces monorepo
+orchestrated by Nx, TypeScript throughout, built with tsdown (+ tsc for service types). Services follow a hexagonal (ports & adapters)
 architecture and consume the **published** `@privateaim/*` and `@authup/*` packages
 rather than re-vendoring them.
 
@@ -17,6 +18,7 @@ npm install
 # Development
 npm run build                   # Build all packages (Nx)
 npm run test                    # Test all packages (Nx + Vitest)
+npm run check:types             # Type-check sources and tests (tsc, Nx)
 npm run lint                    # ESLint across all packages
 npm run lint:fix                # ESLint with auto-fix
 

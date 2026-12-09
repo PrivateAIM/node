@@ -10,24 +10,34 @@ import type { IModule } from 'orkos';
 import { ConfigModule } from './modules/config/index.ts';
 import { ComponentsModule } from './modules/components/index.ts';
 import { CoreClientModule } from './modules/core-client/index.ts';
+import { CryptoModule } from './modules/crypto/index.ts';
+import { DeliveryModule } from './modules/delivery/index.ts';
 import { HTTPModule } from './modules/http/index.ts';
-import { InboundModule } from './modules/inbound/index.ts';
+import { HubModule } from './modules/hub/index.ts';
 
 export class ServerMessengerApplicationBuilder extends BaseApplicationBuilder {
     withConfig(instance?: ConfigModule | false): this {
         return this.addModuleSlot('config', instance, () => new ConfigModule());
     }
 
-    withComponents(instance?: ComponentsModule | false): this {
-        return this.addModuleSlot('components', instance, () => new ComponentsModule());
+    withHub(instance?: HubModule | false): this {
+        return this.addModuleSlot('hub', instance, () => new HubModule());
+    }
+
+    withCrypto(instance?: CryptoModule | false): this {
+        return this.addModuleSlot('crypto', instance, () => new CryptoModule());
+    }
+
+    withDelivery(instance?: DeliveryModule | false): this {
+        return this.addModuleSlot('delivery', instance, () => new DeliveryModule());
     }
 
     withCoreClient(instance?: CoreClientModule | false): this {
         return this.addModuleSlot('coreClient', instance, () => new CoreClientModule());
     }
 
-    withInbound(instance?: InboundModule | false): this {
-        return this.addModuleSlot('inbound', instance, () => new InboundModule());
+    withComponents(instance?: ComponentsModule | false): this {
+        return this.addModuleSlot('components', instance, () => new ComponentsModule());
     }
 
     withHTTP(instance?: HTTPModule | false): this {

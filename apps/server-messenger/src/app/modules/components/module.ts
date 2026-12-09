@@ -6,35 +6,31 @@
  */
 
 import type { IContainer } from 'eldin';
+import type { IComponentGroup, NamedComponentStatus } from 'hubwire';
+import { defineComponentGroup } from 'hubwire';
 import type { IModule } from 'orkos';
-import { Client } from '@privateaim/messenger-http-kit';
-import {
-    EnvironmentName,
-    HTTPClientTimeout,
-    LoggerInjectionKey,
-    createAuthupClientAuthenticationHook,
-    createAuthupClientTokenCreator,
-} from '@privateaim/server-kit';
-import { CryptoService } from '../../../adapters/crypto/index.ts';
-import { MemoryDeliveryService } from '../../../adapters/delivery/index.ts';
-import { HubClient, SseWakeupSource } from '../../../adapters/hub/index.ts';
+import { EnvironmentName, LoggerInjectionKey } from '@privateaim/server-kit';
+import { createInboundDeliveryComponent } from '../../../components/index.ts';
+import { InboundBatchProcessor } from '../../../core/inbound/index.ts';
 import { ConfigInjectionKey } from '../config/constants.ts';
+import { CoreClientInjectionKey } from '../core-client/constants.ts';
+import { CryptoInjectionKey } from '../crypto/constants.ts';
+import { DeliveryInjectionKey } from '../delivery/constants.ts';
+import { HubInjectionKey } from '../hub/constants.ts';
 import { ComponentsInjectionKey } from './constants.ts';
 
 /**
- * Wires the messenger's moving parts: local delivery (webhook registry) and the
- * Hub link — REST send/pull/ack via `@privateaim/messenger-http-kit` plus the
- * SSE wakeup stream, both authenticated as the node client via client
- * credentials.
+ * Creates, starts, stops and reports the status of the background components: the
+ * `inbound-delivery` loop (long-poll/wakeup → pull → decrypt → fan out to the analysis
+ * webhooks). Nothing is started under the test environment, mirroring how the Hub stream
+ * is left unopened there.
  */
 export class ComponentsModule implements IModule {
     readonly name = 'components';
 
-    readonly dependencies: string[] = ['config'];
+    readonly dependencies: string[] = ['config', 'hub', 'crypto', 'delivery', 'coreClient'];
 
-    private hubClient: HubClient | undefined;
-
-    private authHook: ReturnType<typeof createAuthupClientAuthenticationHook> | undefined;
+    protected group: IComponentGroup | undefined;
 
     async setup(container: IContainer): Promise<void> {
         const config = container.resolve(ConfigInjectionKey);
@@ -42,63 +38,62 @@ export class ComponentsModule implements IModule {
         const loggerResult = container.tryResolve(LoggerInjectionKey);
         const logger = loggerResult.success ? loggerResult.data : undefined;
 
-        const delivery = new MemoryDeliveryService();
+        const hub = container.resolve(HubInjectionKey);
 
-        container.register(ComponentsInjectionKey.Delivery, { useValue: delivery });
-
-        // node-to-node E2E crypto; the operator supplies the single ECDH private key.
-        const crypto = new CryptoService({ privateKey: config.nodePrivateKey });
-
-        container.register(ComponentsInjectionKey.Crypto, { useValue: crypto });
-
-        // node-client credentials authenticate every Hub interaction (REST and the SSE
-        // wakeup stream both go through this client and its auth hook).
-        const tokenCreator = createAuthupClientTokenCreator({
-            baseURL: config.authupURL,
-            clientId: config.clientId,
-            clientSecret: config.clientSecret,
-            realm: config.realm,
+        const processor = new InboundBatchProcessor({
+            hub,
+            crypto: container.resolve(CryptoInjectionKey),
+            delivery: container.resolve(DeliveryInjectionKey),
+            resolver: container.resolve(CoreClientInjectionKey.ParticipantResolver),
+            logger,
         });
 
-        // pull() extends this deadline by its long-poll `wait`; subscribe() sends `timeout: 0`.
-        const client = new Client({ baseURL: config.hubURL, timeout: HTTPClientTimeout.SERVICE });
-        const authHook = createAuthupClientAuthenticationHook({
-            baseURL: config.authupURL,
-            tokenCreator,
+        const group = defineComponentGroup({
+            hooks: {
+                onStopFailed: (name, error) => {
+                    const reason = Error.isError(error) ? error.message : String(error);
+
+                    logger?.warn(`Stopping the background component ${name} failed: ${reason}`);
+                },
+            },
         });
 
-        authHook.attach(client);
-        this.authHook = authHook;
+        group.add('inbound-delivery', createInboundDeliveryComponent({
+            hub,
+            processor,
+            logger,
+        }));
 
-        const wakeup = new SseWakeupSource({ client, logger });
+        this.group = group;
 
-        const hubClient = new HubClient({ client, wakeup });
+        container.register(ComponentsInjectionKey, { useValue: this });
 
-        container.register(ComponentsInjectionKey.HubClient, { useValue: hubClient });
-
-        // tests don't reach a live Hub; skip opening the reconnecting stream.
-        if (config.env !== EnvironmentName.TEST) {
-            await hubClient.start();
-        }
-
-        this.hubClient = hubClient;
-    }
-
-    async teardown(): Promise<void> {
-        if (this.hubClient) {
-            await this.hubClient.stop();
-            this.hubClient = undefined;
-        }
-
-        // The auth hook owns a token-refresh timer; drop it so it can't fire (and
-        // hit Authup) after shutdown.
-        if (!this.authHook) {
+        // tests don't reach a live Hub; skip pulling.
+        if (config.env === EnvironmentName.TEST) {
             return;
         }
 
-        this.authHook.disable();
-        this.authHook.clearTimer();
-        this.authHook = undefined;
+        // Fire-and-forget: the interval component's start() resolves only after its first
+        // pass, a long-poll pull of up to waitMs. A rejection must be caught here; an
+        // unhandled one is fatal on modern node.
+        group.start().catch((error) => {
+            const reason = Error.isError(error) ? error.message : String(error);
+
+            logger?.error(`Starting the background components failed: ${reason}`);
+        });
+    }
+
+    async teardown(): Promise<void> {
+        const { group } = this;
+
+        this.group = undefined;
+
+        // stops every component, then awaits settled() on each, so no pass still pulls
+        // or delivers once the Hub link tears down; never rejects.
+        await group?.stop();
+    }
+
+    getStatus(): NamedComponentStatus[] {
+        return this.group?.status().components ?? [];
     }
 }
-

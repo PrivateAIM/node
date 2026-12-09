@@ -20,3 +20,13 @@ export type Config = BaseServerConfig & {
     /** Operator-held node private key (hex-encoded PEM/SPKI) for node-to-node E2E crypto. */
     nodePrivateKey?: string;
 };
+
+export type ConfigFactory = () => Promise<Config> | Config;
+
+/**
+ * The keys the environment reader covers. The optional `BaseServerConfig` keys
+ * (`publicURL`, `redisConnectionString`, `rabbitMqConnectionString`) have no variable.
+ */
+export type ConfigSchemaData = Pick<Config, 'env' | 'port' | 'trustProxy' | 'shutdownDelay' |
+    'realm' | 'clientId' | 'clientSecret' |
+    'authupURL' | 'hubURL' | 'coreURL' | 'nodePrivateKey'>;
