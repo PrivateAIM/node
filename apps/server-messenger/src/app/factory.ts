@@ -8,10 +8,11 @@
 import type { Application } from 'orkos';
 import { LoggerConsoleTransport } from '@privateaim/server-kit';
 import { ServerMessengerApplicationBuilder } from './builder.ts';
+import type { ApplicationOptions } from './types.ts';
 
-export function createApplication(): Application {
+export function createApplication(options: ApplicationOptions = {}): Application {
     const builder = new ServerMessengerApplicationBuilder()
-        .withConfig()
+        .withConfig(options.config)
         .withLogger({
             transports: [
                 new LoggerConsoleTransport(),

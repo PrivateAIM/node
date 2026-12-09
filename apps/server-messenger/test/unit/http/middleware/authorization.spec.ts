@@ -73,7 +73,7 @@ function request(app: App) {
     return app.fetch(new Request('http://localhost/check', { headers: { authorization: 'Bearer a.b.c' } }));
 }
 
-describe('adapters/http/middleware/authorization', () => {
+describe('adapters/http/middleware/built-in/authorization', () => {
     it('fails every authenticated request without the shim when the catalog is unreadable', async () => {
         const { app, gateway } = createApp({ shim: false });
 

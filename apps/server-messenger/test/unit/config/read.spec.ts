@@ -61,6 +61,22 @@ describe('app/config/read', () => {
         },
     );
 
+    it.each([' '.repeat(3), ' x '])('passes whitespace %j of a min(1) key (CLIENT_SECRET) through unchanged', async (value) => {
+        expect((await readConfig(source({ CLIENT_SECRET: value }))).clientSecret).toBe(value);
+    });
+
+    it('refuses a whitespace-only url key (HUB_URL)', async () => {
+        await expect(readConfig(source({ HUB_URL: ' '.repeat(3) }))).rejects.toThrow(/hubURL/);
+    });
+
+    it('accepts a padded url (HUB_URL), which z.url() normalizes', async () => {
+        expect((await readConfig(source({ HUB_URL: ' https://hub.example.org ' }))).hubURL).toBe('https://hub.example.org');
+    });
+
+    it('refuses a whitespace-only SHUTDOWN_DELAY', async () => {
+        await expect(readConfig(source({ SHUTDOWN_DELAY: '  ' }))).rejects.toThrow(/SHUTDOWN_DELAY/);
+    });
+
     it('reads SHUTDOWN_DELAY as seconds', async () => {
         expect((await readConfig(source({ SHUTDOWN_DELAY: '15' }))).shutdownDelay).toBe(15);
     });
