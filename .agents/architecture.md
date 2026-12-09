@@ -15,16 +15,16 @@ Each service has `app/builder.ts` (`ServiceXApplicationBuilder extends BaseAppli
 with fluent `withConfig()/…/withHTTP()`, and `app/factory.ts` exposing `createApplication()`.
 DI modules implement `IModule` from `orkos`; injection keys are `TypedToken<T>` from `eldin`.
 
-## node-message-broker data flow
+## node-messenger data flow
 
-The node broker is a thin encrypt/decrypt + local-delivery adapter in front of the Hub's
+The node messenger is a thin encrypt/decrypt + local-delivery adapter in front of the Hub's
 durable mailbox. It is **analysis-aware** (unlike the Hub).
 
 ```
-send:    Container ──REST──▶ Node Broker ──[encrypt per recipient, analysisId-bound HKDF]──▶ Hub /messages (durable)
-notify:  Hub ──SSE "messagePending" (payload-free)──▶ Node Broker   (long-poll pull is the fallback)
-pull:    Node Broker ──GET /messages (cursor, long-poll)──▶ Hub
-deliver: Node Broker ──[decrypt]──▶ webhook POST to the analysis container
+send:    Container ──REST──▶ Node Messenger ──[encrypt per recipient, analysisId-bound HKDF]──▶ Hub /messages (durable)
+notify:  Hub ──SSE "messagePending" (payload-free)──▶ Node Messenger   (long-poll pull is the fallback)
+pull:    Node Messenger ──GET /messages (cursor, long-poll)──▶ Hub
+deliver: Node Messenger ──[decrypt]──▶ webhook POST to the analysis container
 ```
 
 ### Ports (core/)

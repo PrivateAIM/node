@@ -22,7 +22,7 @@ export type AnalysisMessageControllerContext = {
 /**
  * Validated body of `POST /analyses/:id/messages` (and, sans `recipients`, of
  * `…/broadcast`). `recipients` are participant **node ids**; `message` is an opaque JSON
- * payload the broker seals and relays verbatim — the SDK round-trips its own `meta`
+ * payload the messenger seals and relays verbatim — the SDK round-trips its own `meta`
  * envelope inside it.
  */
 export type AnalysisMessagePayload = {

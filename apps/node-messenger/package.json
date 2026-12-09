@@ -1,5 +1,5 @@
 {
-    "name": "@privateaim/node-message-broker",
+    "name": "@privateaim/node-messenger",
     "type": "module",
     "version": "0.1.0",
     "private": true,
@@ -18,7 +18,7 @@
         "url": "https://tada5hi.net"
     },
     "license": "Apache-2.0",
-    "description": "Node-side message broker: container-facing REST API, end-to-end crypto, and local delivery; relays to the Hub durable mailbox.",
+    "description": "Node-side messenger: container-facing REST API, end-to-end crypto, and local delivery; relays to the Hub durable mailbox.",
     "engines": {
         "node": ">=26"
     },

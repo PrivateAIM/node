@@ -15,7 +15,7 @@ import type {
 } from '@privateaim/messenger-kit';
 
 /**
- * The slice of the `@privateaim/messenger-http-kit` message API the broker relies
+ * The slice of the `@privateaim/messenger-http-kit` message API the messenger relies
  * on. Declared structurally so the Hub adapter can be tested with a fake instead
  * of a live HTTP client.
  */
@@ -27,7 +27,7 @@ export interface IMessengerMessageApi {
     ack(data: MessageAckRequest): Promise<void>;
 }
 
-/** The shape of the `@privateaim/messenger-http-kit` `Client` the broker depends on. */
+/** The shape of the `@privateaim/messenger-http-kit` `Client` the messenger depends on. */
 export interface IMessengerClient {
     message: IMessengerMessageApi;
 }
@@ -51,7 +51,7 @@ export interface IWakeupSource {
 }
 
 /**
- * Port to the Hub durable message broker. The node relays sends to the Hub
+ * Port to the Hub durable mailbox. The node relays sends to the Hub
  * mailbox and pulls inbound ciphertext from it; a payload-free wakeup (SSE)
  * triggers an immediate pull, with the pull's own `wait` long-poll as fallback.
  *

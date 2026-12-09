@@ -14,7 +14,7 @@ export type AnalysisParticipant = {
     publicKey: string
 };
 
-/** The slice of a server-core `Node` the broker reads off the analysis-node relation. */
+/** The slice of a server-core `Node` the messenger reads off the analysis-node relation. */
 export type CoreNode = {
     id: string,
     type: string,

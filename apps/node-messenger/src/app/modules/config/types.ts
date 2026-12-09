@@ -11,7 +11,7 @@ export type Config = BaseServerConfig & {
     /** Node-local Authup identity provider URL (verifies inbound container JWTs). */
     authupURL: string;
 
-    /** Hub message-broker base URL — the durable mailbox this node relays to. */
+    /** Hub messenger base URL — the durable mailbox this node relays to. */
     hubURL: string;
 
     /** server-core base URL — participant resolution + per-analysis client credentials. */

@@ -4,10 +4,10 @@
   </a>
 </p>
 
-<h1 align="center">@privateaim/node-message-broker 💬</h1>
+<h1 align="center">@privateaim/node-messenger 💬</h1>
 
 <p align="center">
-  <b>The node-side message broker for the FLAME platform.</b><br>
+  <b>The node-side messenger for the FLAME platform.</b><br>
   Container-facing REST API, end-to-end crypto, and local delivery — relaying to the Hub durable mailbox.
 </p>
 
@@ -41,20 +41,20 @@ A thin TypeScript service — the successor to the legacy Java `node-message-bro
 5. **Node-side analysis policy** — capability check (`ANALYSIS_SELF_MESSAGE_BROKER_USE`)
    + participant resolution via server-core.
 
-Durability and routing live in the **Hub** broker; this service is an encrypt/decrypt
+Durability and routing live in the **Hub** messenger; this service is an encrypt/decrypt
 + local-delivery adapter. See the design authority (Plan 013, Track B).
 
 ## Data flow
 
-The broker is a thin encrypt/decrypt + local-delivery adapter in front of the Hub's
+The messenger is a thin encrypt/decrypt + local-delivery adapter in front of the Hub's
 durable, analysis-agnostic mailbox. `analysisId` rides in message `metadata`; the Hub never
 interprets it.
 
 ```
-send:    Container ──REST──▶ Broker ──[seal per recipient, analysisId-bound]──▶ Hub /messages
-notify:  Hub ──SSE "messagePending" (payload-free)──▶ Broker        (long-poll pull is the fallback)
-pull:    Broker ──GET /messages (cursor, long-poll)──▶ Hub
-deliver: Broker ──[open, decrypt]──▶ webhook POST to the analysis container
+send:    Container ──REST──▶ Messenger ──[seal per recipient, analysisId-bound]──▶ Hub /messages
+notify:  Hub ──SSE "messagePending" (payload-free)──▶ Messenger        (long-poll pull is the fallback)
+pull:    Messenger ──GET /messages (cursor, long-poll)──▶ Hub
+deliver: Messenger ──[open, decrypt]──▶ webhook POST to the analysis container
 ```
 
 - **Send** — resolve the analysis participants (server-core), seal the payload **once per
@@ -87,7 +87,7 @@ The surface is kept compatible with the FLAME `flamesdk` (verified against
 | `GET /healthz` | — | liveness (unauthenticated) |
 
 `message` is an opaque JSON payload relayed verbatim — the SDK round-trips its own envelope
-(`meta.id`, `sender`, …) inside it; the broker never mints ids or wraps the payload. Inbound
+(`meta.id`, `sender`, …) inside it; the messenger never mints ids or wraps the payload. Inbound
 delivery is **webhook-push only** (no pull endpoint). Request bodies are validated with
 validup + zod.
 
@@ -97,7 +97,7 @@ validup + zod.
 |---------------------|-----------------------------|------------------------------------------------------|
 | `PORT`              | `3000`                      | HTTP listen port                                     |
 | `AUTHUP_URL`        | `http://127.0.0.1:3010/`    | Node-local Authup (verifies inbound container JWTs)  |
-| `HUB_URL`           | `http://127.0.0.1:3000/`    | Hub message-broker base URL (durable mailbox)        |
+| `HUB_URL`           | `http://127.0.0.1:3000/`    | Hub messenger base URL (durable mailbox)        |
 | `CORE_URL`          | `http://127.0.0.1:3001/`    | server-core base URL (participants + analysis creds) |
 | `CLIENT_ID`         | `system`                    | Node client id (outbound `client_credentials`)       |
 | `CLIENT_SECRET`     | `start123`                  | Node client secret                                   |

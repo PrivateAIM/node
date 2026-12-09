@@ -21,7 +21,7 @@ import { ConfigInjectionKey } from '../config/constants.ts';
 import { ComponentsInjectionKey } from './constants.ts';
 
 /**
- * Wires the broker's moving parts: local delivery (webhook registry) and the
+ * Wires the messenger's moving parts: local delivery (webhook registry) and the
  * Hub link — REST send/pull/ack via `@privateaim/messenger-http-kit` plus the
  * SSE wakeup stream, both authenticated as the node client via client
  * credentials.

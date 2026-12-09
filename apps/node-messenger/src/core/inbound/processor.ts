@@ -15,7 +15,7 @@ const DEFAULT_ERROR_BACKOFF_MS = 1_000;
 const DEFAULT_MAX_ATTEMPTS = 5;
 
 /**
- * Drives the inbound side of the broker: pull this node's pending ciphertext from the Hub,
+ * Drives the inbound side of the messenger: pull this node's pending ciphertext from the Hub,
  * resolve each message's **sender** node key, decrypt it (S1), and fan it out to the
  * analysis's local webhooks (S6). Two pull triggers feed the same pipeline:
  *

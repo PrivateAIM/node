@@ -11,7 +11,7 @@ Runnable services, located in `apps/`.
 
 | Application              | Purpose                                                      |
 |-------------------------|-------------------------------------------------------------|
-| `node-message-broker` | Node-side message broker (container API, E2E crypto, local delivery, Hub link) |
+| `node-messenger` | Node-side messenger (container API, E2E crypto, local delivery, Hub link) |
 
 ## Packages
 
@@ -23,7 +23,7 @@ from local copies.
 ## Per-Application Directory Layout (hexagonal)
 
 ```
-apps/node-message-broker/src/
+apps/node-messenger/src/
 ├── core/                       # Domain logic — ports only, zero infra imports
 │   ├── hub/                    # IHubClient — send / pull / ack / onWakeup
 │   ├── crypto/                 # ICryptoService — seal / open (node-to-node E2E)
@@ -41,7 +41,7 @@ apps/node-message-broker/src/
 │   ├── authz/                  # Authup permission gateway + IPermissionProvider
 │   └── delivery/               # IDeliveryService impl (webhook fan-out)
 ├── app/                        # Orchestration & DI wiring
-│   ├── builder.ts              # ServerMessageBrokerApplicationBuilder
+│   ├── builder.ts              # ServerMessengerApplicationBuilder
 │   ├── factory.ts              # createApplication()
 │   └── modules/
 │       ├── config/             # ConfigModule (env, validation, defaults)

@@ -41,8 +41,8 @@ TypeScript services under `apps/*`, shared libraries under `packages/*`, the sam
 
 > [!IMPORTANT]
 > **This monorepo holds only a _subset_ of the FLAME node-side services.** The data station
-> runs several components; this repo currently contains the new TypeScript **message
-> broker**. Other node-side components live in their own repositories and **may stay there** —
+> runs several components; this repo currently contains the new TypeScript
+> **messenger**. Other node-side components live in their own repositories and **may stay there** —
 > not everything is consolidated into this monorepo.
 
 ## Services
@@ -52,7 +52,7 @@ architecture as the Hub backend services.
 
 | Service | Description |
 |---------|-------------|
-| **[node-message-broker](apps/node-message-broker)** 💬 | Node-side message broker — `flamesdk`-compatible container REST API, node-to-node end-to-end crypto, and local webhook delivery; relays to and pulls from the Hub durable mailbox. Replaces the legacy Java `node-message-broker`. |
+| **[node-messenger](apps/node-messenger)** 💬 | Node-side messenger — `flamesdk`-compatible container REST API, node-to-node end-to-end crypto, and local webhook delivery; relays to and pulls from the Hub durable mailbox. Replaces the legacy Java `node-message-broker`. |
 
 _Further node-side services may be added here over time; others may remain in their own repositories._
 
@@ -71,8 +71,8 @@ shared kits will be added here as the service set grows.
 - **Node.js** 26+
 - **npm** (workspaces)
 
-External services (for running the broker locally):
-[Authup](https://authup.org) (node-local OAuth2), the Hub message broker (durable mailbox),
+External services (for running the messenger locally):
+[Authup](https://authup.org) (node-local OAuth2), the Hub messenger (durable mailbox),
 and server-core (participant + analysis-credential resolution).
 
 ### Install &amp; Build
@@ -96,7 +96,7 @@ npm run lint:fix   # with auto-fix
 
 ```bash
 # Run a service (CLI entry point)
-npm run cli --workspace=apps/node-message-broker -- start
+npm run cli --workspace=apps/node-messenger -- start
 ```
 
 Each service documents its own configuration and scripts in its `README.md`.
@@ -120,7 +120,7 @@ and tested with [Vitest](https://vitest.dev). It consumes the published
   [testing](.agents/testing.md), [conventions](.agents/conventions.md)).
 - Each service has its own `README.md`.
 
-The design authority for the message broker (Hub + Node tracks) lives in the Hub repo's
+The design authority for the messenger (Hub + Node tracks) lives in the Hub repo's
 working plans (Plan 013) and roadmap issue #1710.
 
 ## Contributing

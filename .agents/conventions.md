@@ -9,8 +9,8 @@ Mirrors the FLAME Hub repo. Only the deltas worth restating are below.
 ```
 type(scope): description
 
-feat(node-message-broker): add webhook delivery
-fix(node-message-broker): handle hub wakeup reconnect
+feat(node-messenger): add webhook delivery
+fix(node-messenger): handle hub wakeup reconnect
 chore: release
 ```
 
@@ -79,7 +79,7 @@ Output: ESM (`dist/**/*.mjs`) preserving source structure + `.d.ts`. CLI entry a
 
 This repo consumes the **published** `@privateaim/*` and `@authup/*` packages (it does not
 re-vendor Hub kits). Bump the pinned versions when the Hub publishes new contract releases —
-in particular `@privateaim/messenger-kit` / `@privateaim/messenger-http-kit` for the broker
+in particular `@privateaim/messenger-kit` / `@privateaim/messenger-http-kit` for the messenger
 wire contracts.
 
 ## DI Modules

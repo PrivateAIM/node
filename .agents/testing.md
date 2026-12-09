@@ -9,7 +9,7 @@ identical to the Hub repo.
 
 ```bash
 npm run test                 # all packages (Nx)
-npx nx test node-message-broker
+npx nx test node-messenger
 ```
 
 ## Test Configuration

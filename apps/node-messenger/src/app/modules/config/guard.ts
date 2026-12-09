@@ -10,7 +10,7 @@ import { EnvironmentInputKey } from './constants.ts';
 import type { Config } from './types.ts';
 
 /**
- * Env vars that must be set explicitly in production. The broker ships development defaults
+ * Env vars that must be set explicitly in production. The messenger ships development defaults
  * for the whole security stack — localhost Authup, `system` / `start123` node-client
  * credentials, and no node key — so relying on them in production would silently
  * authenticate against the wrong identity provider (or, with an unreachable default Authup,
@@ -26,7 +26,7 @@ const PRODUCTION_REQUIRED_ENV: EnvironmentInputKey[] = [
 ];
 
 /**
- * Fail fast when the broker is started in **production** without the security stack
+ * Fail fast when the messenger is started in **production** without the security stack
  * explicitly configured, rather than silently running with development defaults. Outside
  * production (development / test) the defaults are intended, so the guard is a no-op.
  *

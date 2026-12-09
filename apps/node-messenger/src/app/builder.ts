@@ -13,7 +13,7 @@ import { CoreClientModule } from './modules/core-client/index.ts';
 import { HTTPModule } from './modules/http/index.ts';
 import { InboundModule } from './modules/inbound/index.ts';
 
-export class ServerMessageBrokerApplicationBuilder extends BaseApplicationBuilder {
+export class ServerMessengerApplicationBuilder extends BaseApplicationBuilder {
     withConfig(instance?: ConfigModule | false): this {
         return this.addModuleSlot('config', instance, () => new ConfigModule());
     }

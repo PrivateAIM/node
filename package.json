@@ -9,7 +9,7 @@
     },
     "license": "Apache-2.0",
     "version": "0.1.0",
-    "description": "Central monorepo for the FLAME node-side services (message broker, and more to come).",
+    "description": "Central monorepo for the FLAME node-side services (messenger, and more to come).",
     "workspaces": [
         "apps/*",
         "packages/*"
