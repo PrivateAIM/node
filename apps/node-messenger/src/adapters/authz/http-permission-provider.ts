@@ -5,16 +5,16 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { IPermissionProvider, PermissionGetOptions, PermissionPolicyBinding } from '@authup/access';
+import type { IPermissionProvider, PermissionGetOptions, PermissionPolicyBindingAggregated } from '@authup/access';
 import type { CallerIdentity, IPermissionCheckGateway } from '../../core/authz/index.ts';
 
 /**
  * An `@authup/access` {@link IPermissionProvider} backed by an HTTP capability check.
  * Built per request around the caller's identity; `findOne` delegates the decision to
- * the Hub via the {@link IPermissionCheckGateway} and returns a **policy-less** binding
- * (an unconditional grant once the engine evaluates it) on success, or `null` (deny).
+ * the Hub via the {@link IPermissionCheckGateway} and returns a binding with one **policy-less**
+ * grant (unconditional once the engine evaluates it, realm reach `own` as before) on success, or `null` (deny).
  *
- * This plugs the engine's one extension seam so `useRequestPermissionChecker().check()`
+ * This plugs the engine's one extension seam so `useRequestPermissionEvaluator().evaluate()`
  * evaluates against Authup over HTTP instead of the token's (soon-removed) introspection
  * permissions.
  */
@@ -28,13 +28,16 @@ export class HttpPermissionProvider implements IPermissionProvider {
         this.identity = identity;
     }
 
-    async findOne(criteria: PermissionGetOptions): Promise<PermissionPolicyBinding | null> {
+    async findOne(criteria: PermissionGetOptions): Promise<PermissionPolicyBindingAggregated | null> {
         const granted = await this.gateway.holds(criteria.name, this.identity);
 
         if (!granted) {
             return null;
         }
 
-        return { permission: { name: criteria.name } };
+        return {
+            permission: { name: criteria.name },
+            grants: [{ realmScope: 'own' }],
+        };
     }
 }

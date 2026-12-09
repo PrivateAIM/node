@@ -16,8 +16,8 @@ function node(over: Partial<CoreNode> = {}): CoreNode {
     return {
         id: 'node-1',
         type: 'default',
-        client_id: 'client-1',
-        public_key: 'pubkey-1',
+        clientId: 'client-1',
+        publicKey: 'pubkey-1',
         ...over,
     };
 }
@@ -40,14 +40,14 @@ describe('adapters/core/participant-resolver', () => {
             node({
                 id: 'n1', 
                 type: 'default', 
-                client_id: 'c1', 
-                public_key: 'pk1', 
+                clientId: 'c1', 
+                publicKey: 'pk1', 
             }),
             node({
                 id: 'n2', 
                 type: 'aggregator', 
-                client_id: 'c2', 
-                public_key: 'pk2', 
+                clientId: 'c2', 
+                publicKey: 'pk2', 
             }),
         ]);
 
@@ -76,18 +76,18 @@ describe('adapters/core/participant-resolver', () => {
         provider.nodesByAnalysis.set('a1', [
             node({
                 id: 'ok', 
-                client_id: 'c-ok', 
-                public_key: 'pk-ok', 
+                clientId: 'c-ok', 
+                publicKey: 'pk-ok', 
             }),
             node({
                 id: 'no-client', 
-                client_id: null, 
-                public_key: 'pk', 
+                clientId: null, 
+                publicKey: 'pk', 
             }),
             node({
                 id: 'no-key', 
-                client_id: 'c', 
-                public_key: null, 
+                clientId: 'c', 
+                publicKey: null, 
             }),
         ]);
 
@@ -102,13 +102,13 @@ describe('adapters/core/participant-resolver', () => {
         provider.nodesByAnalysis.set('a1', [
             node({
                 id: 'other', 
-                client_id: 'c-other', 
-                public_key: 'pk', 
+                clientId: 'c-other', 
+                publicKey: 'pk', 
             }),
             node({
                 id: 'self', 
-                client_id: SELF_CLIENT_ID, 
-                public_key: 'pk-self', 
+                clientId: SELF_CLIENT_ID, 
+                publicKey: 'pk-self', 
             }),
         ]);
 
@@ -127,8 +127,8 @@ describe('adapters/core/participant-resolver', () => {
 
         provider.nodesByAnalysis.set('a1', [node({
             id: 'other', 
-            client_id: 'c-other', 
-            public_key: 'pk', 
+            clientId: 'c-other', 
+            publicKey: 'pk', 
         })]);
 
         expect(await resolver.resolveSelf('a1')).toBeUndefined();
@@ -162,8 +162,8 @@ describe('adapters/core/participant-resolver', () => {
         provider.error = undefined;
         provider.nodesByAnalysis.set('a1', [node({
             id: 'n1', 
-            client_id: 'c1', 
-            public_key: 'pk1', 
+            clientId: 'c1', 
+            publicKey: 'pk1', 
         })]);
 
         const participants = await resolver.resolve('a1');

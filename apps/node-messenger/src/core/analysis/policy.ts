@@ -19,7 +19,7 @@ import type { IAnalysisClientLookup } from './types.ts';
  * different client, and a caller can only satisfy the check for its own analysis.
  *
  * The `ANALYSIS_SELF_MESSAGE_BROKER_USE` capability is enforced separately at the route
- * via the request permission checker, so it is intentionally not handled here.
+ * via the request permission evaluator, so it is intentionally not handled here.
  */
 export async function assertClientOwnsAnalysis(
     analyses: IAnalysisClientLookup,

@@ -10,16 +10,18 @@ import { PermissionName } from '@privateaim/kit';
 import {
     ForceLoggedInMiddleware,
     useRequestIdentity,
-    useRequestPermissionChecker,
+    useRequestPermissionEvaluator,
 } from '@privateaim/server-http-kit';
 import {
     DBody,
+    DConsumes,
     DContext,
     DController,
     DDelete,
     DGet,
     DPath,
     DPost,
+    DStatus,
     DTags,
 } from '@routup/decorators';
 import type { IAppEvent } from 'routup';
@@ -45,7 +47,8 @@ import {
  * carry **node ids**, `message` is an opaque JSON payload relayed verbatim, sends answer
  * `202` with an empty body, and participant lists are bare arrays of `{ nodeId, nodeType }`.
  *
- * Request bodies are validated with validup + zod (see `./validators`); a validation
+ * Request bodies must be JSON (`415` otherwise) and are validated with validup + zod
+ * (see `./validators`); a validation
  * failure throws a `ValidupError` that the error middleware renders as a `400`. Every
  * analysis-scoped route is additionally gated by {@link authorize}: the caller must hold the
  * `ANALYSIS_SELF_MESSAGE_BROKER_USE` capability and own the analysis (the Hub stays
@@ -53,6 +56,7 @@ import {
  * the subscription CRUD below.
  */
 @DTags('messages')
+@DConsumes('application/json')
 @DController('/analyses')
 export class AnalysisMessageController {
     protected delivery: IDeliveryService;
@@ -81,6 +85,7 @@ export class AnalysisMessageController {
     }
 
     @DPost('/:id/messages', [ForceLoggedInMiddleware])
+    @DStatus(202)
     async send(
         @DPath('id') analysisId: string,
         @DBody() body: Partial<AnalysisMessagePayload>,
@@ -96,12 +101,11 @@ export class AnalysisMessageController {
             data: JSON.stringify(message),
         });
 
-        event.response.status = 202;
-
         return null;
     }
 
     @DPost('/:id/messages/broadcast', [ForceLoggedInMiddleware])
+    @DStatus(202)
     async broadcast(
         @DPath('id') analysisId: string,
         @DBody() body: Partial<AnalysisMessagePayload>,
@@ -115,8 +119,6 @@ export class AnalysisMessageController {
             analysisId,
             data: JSON.stringify(message),
         });
-
-        event.response.status = 202;
 
         return null;
     }
@@ -188,13 +190,13 @@ export class AnalysisMessageController {
 
     /**
      * Authorize an analysis-scoped request: assert the caller holds
-     * `ANALYSIS_SELF_MESSAGE_BROKER_USE` (capability, via the request permission checker)
+     * `ANALYSIS_SELF_MESSAGE_BROKER_USE` (capability, via the request permission evaluator)
      * and that the caller's client owns `analysisId` (node-side analysis scope). Either
      * check failing throws and aborts the request.
      */
     protected async authorize(event: IAppEvent, analysisId: string): Promise<void> {
-        await useRequestPermissionChecker(event)
-            .check({ name: PermissionName.ANALYSIS_SELF_MESSAGE_BROKER_USE });
+        await useRequestPermissionEvaluator(event)
+            .evaluate({ name: PermissionName.ANALYSIS_SELF_MESSAGE_BROKER_USE });
 
         const identity = useRequestIdentity(event);
         const clientId = identity?.type === 'client' ? identity.id : undefined;

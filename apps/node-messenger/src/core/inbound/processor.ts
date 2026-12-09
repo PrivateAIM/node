@@ -57,7 +57,8 @@ export class InboundDeliveryProcessor {
 
     protected wakeupPending = false;
 
-    protected resolveStop: (() => void) | undefined;
+    /** Aborted by {@link stop}: cancels the parked long-poll pull and the error backoff. */
+    protected stopController: AbortController | undefined;
 
     private readonly decoder = new TextDecoder();
 
@@ -81,8 +82,9 @@ export class InboundDeliveryProcessor {
         }
 
         this.running = true;
+        this.stopController = new AbortController();
         this.unsubscribe = this.deps.hub.onWakeup(() => this.onWakeupSignal());
-        this.fallbackLoop = this.runFallbackLoop();
+        this.fallbackLoop = this.runFallbackLoop(this.stopController.signal);
     }
 
     /** Unsubscribe, unblock the long-poll, and await both triggers settling. Idempotent. */
@@ -96,8 +98,9 @@ export class InboundDeliveryProcessor {
         this.unsubscribe?.();
         this.unsubscribe = undefined;
 
-        // release the fallback loop if it is parked on a long-poll pull
-        this.resolveStop?.();
+        // abort the fallback loop's long-poll pull instead of leaving it open up to waitMs
+        this.stopController?.abort();
+        this.stopController = undefined;
 
         const inFlight = this.wakeupInFlight;
         const loop = this.fallbackLoop;
@@ -224,19 +227,19 @@ export class InboundDeliveryProcessor {
     }
 
     /** Long-poll the Hub as a fallback for missed wakeups until {@link stop}. */
-    protected async runFallbackLoop(): Promise<void> {
+    protected async runFallbackLoop(signal: AbortSignal): Promise<void> {
         const stopped = new Promise<void>((resolve) => {
-            this.resolveStop = resolve;
+            signal.addEventListener('abort', () => resolve(), { once: true });
         });
 
         while (this.running) {
-            let result: MessagePullResponse | undefined;
+            let result: MessagePullResponse;
 
             try {
-                result = await Promise.race([
-                    this.deps.hub.pull({ limit: this.pullLimit, wait: this.waitMs }),
-                    stopped.then(() => undefined),
-                ]);
+                result = await this.deps.hub.pull(
+                    { limit: this.pullLimit, wait: this.waitMs },
+                    { signal },
+                );
             } catch (error) {
                 if (!this.running) {
                     return;
@@ -248,7 +251,7 @@ export class InboundDeliveryProcessor {
                 continue;
             }
 
-            if (!this.running || !result) {
+            if (!this.running) {
                 return;
             }
 
@@ -275,7 +278,7 @@ export class InboundDeliveryProcessor {
             throw new InboundProcessingError('message carries no ciphertext payload', { permanent: true });
         }
 
-        const senderPublicKey = await this.resolveSenderPublicKey(analysisId, message.sender_id);
+        const senderPublicKey = await this.resolveSenderPublicKey(analysisId, message.senderId);
 
         // `analysisId` is bound into the key derivation (HKDF info, matching the seal path),
         // so a `metadata.analysisId` relabelled in transit by the untrusted Hub fails to

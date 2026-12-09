@@ -6,18 +6,14 @@
  */
 
 import { PermissionEvaluator } from '@authup/access';
-import {
-    RequestPermissionChecker,
-    setRequestPermissionChecker,
-    useRequestIdentity,
-} from '@privateaim/server-http-kit';
+import { setRequestEnv, useRequestIdentity } from '@privateaim/server-http-kit';
 import type { App } from 'routup';
 import { defineCoreHandler } from 'routup';
 import type { CallerIdentity, IPermissionCheckGateway } from '../../../core/authz/index.ts';
 import { HttpPermissionProvider } from '../../authz/index.ts';
 
 /**
- * Overrides the request permission checker so `useRequestPermissionChecker().check()`
+ * Overrides the request permission evaluator so `useRequestPermissionEvaluator().evaluate()`
  * evaluates against Authup over HTTP (via {@link HttpPermissionProvider}) instead of the
  * token's introspection permissions. Mount it **after** the authorization middleware
  * (which sets the verified identity) and **before** the controllers.
@@ -42,7 +38,7 @@ export function mountPermissionChecker(app: App, gateway: IPermissionCheckGatewa
                 clientId: caller.clientId,
             });
 
-            setRequestPermissionChecker(event, new RequestPermissionChecker(event, evaluator));
+            setRequestEnv(event, 'permissionEvaluator', evaluator);
         }
 
         return event.next();

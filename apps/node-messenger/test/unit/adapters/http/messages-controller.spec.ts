@@ -79,9 +79,9 @@ function setup() {
 }
 
 /**
- * Build a minimal request event — the permission checker and identity live on `store`
+ * Build a minimal request event — the permission evaluator and identity live on `store`
  * (where the `useRequest*` helpers read them), and `response.status` is what the
- * controller mutates. `check` defaults to an allow; pass a throwing one to simulate a
+ * controller mutates. `check` (the evaluator's `evaluate`) defaults to an allow; pass a throwing one to simulate a
  * denied capability.
  */
 function createEvent(options: {
@@ -94,8 +94,8 @@ function createEvent(options: {
     const event = {
         store: {
             identity: options.identity ?? OWNER,
-            permissionChecker: {
-                check: async (ctx: { name: string | string[] }) => {
+            permissionEvaluator: {
+                evaluate: async (ctx: { name: string | string[] }) => {
                     checks.push(ctx);
                     await check(ctx);
                 },
@@ -111,7 +111,7 @@ function createEvent(options: {
 }
 
 describe('adapters/http/controllers/messages', () => {
-    it('seals per recipient, relays one tagged Hub message each, and answers 202', async () => {
+    it('seals per recipient, relays one tagged Hub message each', async () => {
         const {
             controller, 
             crypto, 
@@ -123,7 +123,6 @@ describe('adapters/http/controllers/messages', () => {
         const result = await controller.send('a1', { recipients: ['node-b', 'node-c'], message }, event);
 
         expect(result).toBeNull();
-        expect(event.response.status).toBe(202);
         expect(checks).toEqual([{ name: PermissionName.ANALYSIS_SELF_MESSAGE_BROKER_USE }]);
 
         expect(hub.sends).toHaveLength(2);
@@ -184,14 +183,13 @@ describe('adapters/http/controllers/messages', () => {
             .rejects.toThrow(/message/i);
     });
 
-    it('broadcasts to every participant except self and answers 202', async () => {
+    it('broadcasts to every participant except self', async () => {
         const { controller, hub } = setup();
         const { event } = createEvent();
 
         const result = await controller.broadcast('a1', { message: { ping: true } }, event);
 
         expect(result).toBeNull();
-        expect(event.response.status).toBe(202);
 
         const recipientClientIds = hub.sends.flatMap((send) => send.recipients.map((recipient) => recipient.id));
 

@@ -47,9 +47,12 @@ deliver → ack loop in `core/inbound`. The analysis-scope rule is the pure func
 - **Inbound (container → node):** node-local Authup JWT (`KEYCLOAK_TOKEN`), verified by
   the standard `@privateaim/server-http-kit` authorization middleware.
 - **Capability:** every analysis-scoped route asserts `ANALYSIS_SELF_MESSAGE_BROKER_USE`
-  via the request permission checker, evaluated against Authup over HTTP
+  via the request permission evaluator, evaluated against Authup over HTTP
   (`IPermissionCheckGateway` → Authup permission-check endpoint, short-TTL cached) — **not**
-  from token introspection permissions.
+  from token introspection permissions. Because the evaluator is replaced, the authorization
+  middleware gets an empty-catalog client and grant-free token data
+  (`adapters/http/middleware/authorization.ts`, PrivateAIM/hub#2131); without them every
+  authenticated request needs the node client to read Authup's authorization catalog.
 - **Analysis scope:** `assertClientOwnsAnalysis` requires the caller's client to own the
   analysis (server-core `analysis → client` lookup). One dedicated Authup client per
   analysis, so a client match is exact analysis-level isolation. The Hub knows nothing of

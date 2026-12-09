@@ -11,17 +11,22 @@ import { App, defineCoreHandler, serve } from 'routup';
 import {
     AuthupClientInjectionKey,
     EnvironmentName,
+    Health,
+    HealthInjectionKey,
     LoggerInjectionKey,
     RedisClientInjectionKey,
-    createAuthupClientTokenCreator,
+    createHealthLogObserver,
 } from '@privateaim/server-kit';
 import {
+    createAuthupTokenCache,
     createAuthupTokenVerifier,
     mountDecoratorsMiddleware,
     mountErrorMiddleware,
+    mountHealthRoutes,
     mountMiddlewares,
 } from '@privateaim/server-http-kit';
 import { AuthupPermissionGateway } from '../../../adapters/authz/index.ts';
+import { withoutAuthorizationCatalog, withoutIntrospectionPermissions } from '../../../adapters/http/middleware/authorization.ts';
 import { mountPermissionChecker } from '../../../adapters/http/middleware/permission-checker.ts';
 import { ConfigInjectionKey } from '../config/constants.ts';
 import { createControllers } from './controller.ts';
@@ -34,56 +39,97 @@ export class HTTPModule implements IModule {
     // `components` + `coreClient` register the ports the controllers resolve (delivery,
     // crypto, hub, participant resolver, analysis lookup). `authupClient` is optional so
     // partial builds (e.g. tests) still work; when present it must set up before HTTP so
-    // the authorization middleware + permission checker run.
+    // the authorization middleware + permission evaluator run.
     readonly dependencies: (string | ModuleDependency)[] = ['config', 'components', 'coreClient', { name: 'authupClient', optional: true }];
 
     private instance: HTTPServer | undefined;
+
+    private disposeTokenCache: (() => void) | undefined;
 
     async setup(container: IContainer): Promise<void> {
         const config = container.resolve(ConfigInjectionKey);
         const logger = container.resolve(LoggerInjectionKey);
 
-        const app = new App();
+        // the client address (rate-limit key) is derived from X-Forwarded-For under TRUST_PROXY
+        const app = new App({ options: { trustProxy: config.trustProxy } });
 
         const isTestEnvironment = config.env === EnvironmentName.TEST;
 
-        // liveness — registered before the auth middlewares so it stays unauthenticated
-        app.get('/healthz', defineCoreHandler(() => ({ timestamp: Date.now() })));
+        // GET /livez + GET /readyz, mounted before every middleware so probes stay
+        // unauthenticated and unthrottled. Both fail until the CLI marks the application
+        // started; readiness also fails from the stop signal on (see the start command).
+        const health = new Health({ onReadinessChange: createHealthLogObserver(logger) });
+
+        container.register(HealthInjectionKey, { useValue: health });
+        mountHealthRoutes(app, health);
+
+        // `/healthz` is kept as an alias of the liveness probe for existing deployments
+        // (same answer as `GET /livez`).
+        app.get('/healthz', defineCoreHandler(async (event) => {
+            const report = await health.checkLiveness();
+
+            event.response.status = report.healthy ? 200 : 503;
+            event.response.headers.set('cache-control', 'no-store');
+
+            return report;
+        }));
 
         const controllers = createControllers(container);
 
         const authupResult = container.tryResolve(AuthupClientInjectionKey);
         const redisResult = container.tryResolve(RedisClientInjectionKey);
 
-        // controllers are mounted separately (below) so the permission-checker override
+        // token-verification results are cached in Redis when available (on a dedicated,
+        // bounded client), else in process memory.
+        const tokenCache = createAuthupTokenCache({
+            redis: redisResult.success ? redisResult.data : undefined,
+            onError: (error) => logger.warn(`Token cache: ${error.message}`),
+        });
+
+        this.disposeTokenCache = tokenCache.dispose;
+
+        // Capabilities evaluate against Authup over HTTP (permission-evaluator override below),
+        // not against the authorization catalog. Skipped in tests, where no Authup client is
+        // reachable.
+        const overrideEvaluator = authupResult.success && !isTestEnvironment;
+
+        const tokenVerifier = createAuthupTokenVerifier({
+            baseURL: config.authupURL,
+            client: {
+                id: config.clientId,
+                secret: config.clientSecret,
+                realm: config.realm,
+            },
+            cache: tokenCache.cache,
+        });
+
+        let authupClient = authupResult.success ? authupResult.data : undefined;
+
+        if (overrideEvaluator && authupClient) {
+            // the middleware's own evaluator is replaced, so it must not need the catalog
+            authupClient = withoutAuthorizationCatalog(authupClient);
+        }
+
+        // controllers are mounted separately (below) so the permission-evaluator override
         // can sit between the authorization middleware and the controllers.
         mountMiddlewares(app, {
             basic: true,
             cors: true,
             prometheus: !isTestEnvironment,
-            rateLimit: !isTestEnvironment,
+            // with a trustProxy that cannot be forged (false, a hop count or an allowlist)
+            // this also caps failed authentications per address before introspection
+            rateLimit: isTestEnvironment ? false : { trustProxy: config.trustProxy },
             authorization: {
-                authupClient: authupResult.success ? authupResult.data : undefined,
+                authupClient,
                 redisClient: redisResult.success ? redisResult.data : undefined,
-                dryRun: isTestEnvironment,
-                tokenVerifier: createAuthupTokenVerifier({
-                    baseURL: config.authupURL,
-                    creator: createAuthupClientTokenCreator({
-                        baseURL: config.authupURL,
-                        clientId: config.clientId,
-                        clientSecret: config.clientSecret,
-                        realm: config.realm,
-                    }),
-                    redisClient: redisResult.success ? redisResult.data : undefined,
-                }),
+                tokenVerifier: overrideEvaluator ?
+                    withoutIntrospectionPermissions(tokenVerifier) :
+                    tokenVerifier,
             },
             swagger: false,
         });
 
-        // Override the request permission checker so capabilities evaluate against Authup
-        // over HTTP. Skipped in tests, where the authorization middleware's dry-run grant
-        // applies and no Authup client is reachable.
-        if (authupResult.success && !isTestEnvironment) {
+        if (overrideEvaluator && authupResult.success) {
             const gateway = new AuthupPermissionGateway({ client: authupResult.data });
 
             mountPermissionChecker(app, gateway);
@@ -113,12 +159,36 @@ export class HTTPModule implements IModule {
         container.register(HTTPInjectionKey.Server, { useValue: server });
     }
 
+    /**
+     * Every module finished its setup: the health probes may pass from now on.
+     */
+    async onReady(container: IContainer): Promise<void> {
+        const health = container.tryResolve(HealthInjectionKey);
+
+        if (health.success) {
+            health.data.markStarted();
+        }
+    }
+
+    /**
+     * Setup threw (e.g. the port is taken): teardown is skipped for this module, so
+     * release the token cache's dedicated Redis connection here.
+     */
+    async onError(): Promise<void> {
+        this.disposeTokenCache?.();
+        this.disposeTokenCache = undefined;
+    }
+
     async teardown(container: IContainer): Promise<void> {
+        this.disposeTokenCache?.();
+        this.disposeTokenCache = undefined;
+
         if (!this.instance) {
             return;
         }
 
         container.unregister(HTTPInjectionKey.Server);
+        container.unregister(HealthInjectionKey);
 
         await this.instance.close();
         this.instance = undefined;

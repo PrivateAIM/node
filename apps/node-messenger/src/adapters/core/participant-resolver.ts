@@ -94,7 +94,7 @@ export class ParticipantResolver implements IParticipantResolver {
         const participants: AnalysisParticipant[] = [];
 
         for (const node of nodes) {
-            if (!node.client_id || !node.public_key) {
+            if (!node.clientId || !node.publicKey) {
                 this.logger?.warn(
                     `Analysis ${analysisId}: skipping participant ${node.id} with a missing client id or public key`,
                 );
@@ -105,8 +105,8 @@ export class ParticipantResolver implements IParticipantResolver {
             participants.push({
                 nodeId: node.id,
                 nodeType: node.type,
-                clientId: node.client_id,
-                publicKey: node.public_key,
+                clientId: node.clientId,
+                publicKey: node.publicKey,
             });
         }
 

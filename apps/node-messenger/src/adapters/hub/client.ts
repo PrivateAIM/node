@@ -12,9 +12,10 @@ import type {
     MessagePullResponse,
     SendMessageRequest,
 } from '@privateaim/messenger-kit';
+import type { IMessengerClient } from '@privateaim/messenger-http-kit';
 import type {
+    HubPullOptions,
     IHubClient,
-    IMessengerClient,
     IWakeupSource,
 } from '../../core/hub/index.ts';
 
@@ -43,8 +44,8 @@ export class HubClient implements IHubClient {
         return this.client.message.send(input);
     }
 
-    pull(query?: MessagePullQuery): Promise<MessagePullResponse> {
-        return this.client.message.pull(query);
+    pull(query?: MessagePullQuery, options?: HubPullOptions): Promise<MessagePullResponse> {
+        return this.client.message.pull(query, options);
     }
 
     ack(input: MessageAckRequest): Promise<void> {

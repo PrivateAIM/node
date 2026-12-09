@@ -3,7 +3,8 @@ import { defineConfig } from 'tsdown';
 export default defineConfig({
     entry: ['src/**/*.ts'],
     format: 'esm',
-    bundle: false,
+    unbundle: true,
+    deps: { neverBundle: true },
     dts: false,
     sourcemap: true,
     shims: true,

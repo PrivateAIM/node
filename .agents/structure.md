@@ -34,7 +34,7 @@ apps/node-messenger/src/
 │   └── inbound/                # inbound delivery loop (pull → decrypt → deliver → ack)
 ├── adapters/                   # External system implementations
 │   ├── http/controllers/       # Container-facing REST controllers (thin) + validup/zod validators
-│   ├── http/middleware/        # request permission-checker (Authup over HTTP)
+│   ├── http/middleware/        # request permission-evaluator override (Authup over HTTP)
 │   ├── hub/                    # IHubClient impl (messenger-http-kit + SSE wakeup)
 │   ├── crypto/                 # ICryptoService impl (@privateaim/kit crypto/message)
 │   ├── core/                   # IParticipantResolver impl (server-core)

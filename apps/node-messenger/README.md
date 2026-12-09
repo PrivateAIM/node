@@ -84,18 +84,22 @@ The surface is kept compatible with the FLAME `flamesdk` (verified against
 | `POST /analyses/:id/messages/subscriptions` | `{ webhookUrl }` | registered subscription |
 | `GET /analyses/:id/messages/subscriptions` | — | `{ data, meta: { total } }` |
 | `DELETE /analyses/:id/messages/subscriptions` | `{ webhookUrl }` | unregistered |
-| `GET /healthz` | — | liveness (unauthenticated) |
+| `GET /livez` | — | liveness: `200`, or `503` until startup finished (unauthenticated) |
+| `GET /readyz` | — | readiness: `503` until startup finished and from SIGTERM/SIGINT on (unauthenticated) |
+| `GET /healthz` | — | alias of `GET /livez`, kept for existing probes |
 
 `message` is an opaque JSON payload relayed verbatim — the SDK round-trips its own envelope
 (`meta.id`, `sender`, …) inside it; the messenger never mints ids or wraps the payload. Inbound
-delivery is **webhook-push only** (no pull endpoint). Request bodies are validated with
-validup + zod.
+delivery is **webhook-push only** (no pull endpoint). Request bodies must be JSON (`415`
+otherwise) and are validated with validup + zod.
 
 ## Configuration
 
 | Variable            | Default                     | Purpose                                              |
 |---------------------|-----------------------------|------------------------------------------------------|
-| `PORT`              | `3000`                      | HTTP listen port                                     |
+| `PORT`              | `3000`                      | HTTP listen port (a malformed value fails startup)   |
+| `TRUST_PROXY`       | `true`                      | Trusted `X-Forwarded-For` hops: `true`, `false`, a hop count or a comma-separated IP/CIDR allowlist. A hop count or allowlist also turns on the per-address failed-authentication limiter |
+| `SHUTDOWN_DELAY`    | `0`                         | Seconds to keep serving after SIGTERM while `GET /readyz` answers `503` (drain); teardown is then bounded to 30 s |
 | `AUTHUP_URL`        | `http://127.0.0.1:3010/`    | Node-local Authup (verifies inbound container JWTs)  |
 | `HUB_URL`           | `http://127.0.0.1:3000/`    | Hub messenger base URL (durable mailbox)        |
 | `CORE_URL`          | `http://127.0.0.1:3001/`    | server-core base URL (participants + analysis creds) |

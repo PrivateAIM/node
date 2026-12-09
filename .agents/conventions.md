@@ -39,7 +39,7 @@ Husky runs on every commit: **lint-staged** (ESLint --fix on `*.{js,ts}`) and
 Built with **tsdown** (JS) + **tsc** (type declarations):
 
 ```bash
-npm run build:js      # tsdown (bundle: false, preserves directory structure)
+npm run build:js      # tsdown (unbundle: true, preserves directory structure)
 npm run build:types   # tsc --emitDeclarationOnly -p tsconfig.build.json
 npm run build         # rimraf dist/ + both
 ```
@@ -81,6 +81,10 @@ This repo consumes the **published** `@privateaim/*` and `@authup/*` packages (i
 re-vendor Hub kits). Bump the pinned versions when the Hub publishes new contract releases —
 in particular `@privateaim/messenger-kit` / `@privateaim/messenger-http-kit` for the messenger
 wire contracts.
+
+Upstream: PrivateAIM/hub#2128 (tracked in #58). The root `package.json` `overrides` pins
+`@privateaim/kit` and `@privateaim/core-kit` because the published messenger kits still peer on
+0.20.x; removing it before they are re-released breaks `npm install` (ERESOLVE).
 
 ## DI Modules
 

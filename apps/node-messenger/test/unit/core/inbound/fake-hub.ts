@@ -12,13 +12,13 @@ import type {
     MessagePullQuery,
     MessagePullResponse,
 } from '@privateaim/messenger-kit';
-import type { IHubClient } from '../../../../src/core/hub/index.ts';
+import type { HubPullOptions, IHubClient } from '../../../../src/core/hub/index.ts';
 
 /**
  * In-memory `IHubClient` for the inbound loop. A no-wait `pull` (the backlog drain) returns
- * the next seeded batch; a long-poll `pull({ wait })` (the fallback loop) parks until
- * {@link releaseParked} or the processor's stop barrier unblocks it. Records acks and exposes
- * wakeup emission so tests can drive the wakeup → drain path.
+ * the next seeded batch; a long-poll `pull({ wait })` (the fallback loop) parks until its
+ * `signal` aborts, then rejects. Records acks and the signal of
+ * every pull, and exposes wakeup emission so tests can drive the wakeup → drain path.
  */
 export class FakeInboundHubClient implements IHubClient {
     /** batches handed out by successive no-wait pulls; empty once exhausted */
@@ -27,15 +27,18 @@ export class FakeInboundHubClient implements IHubClient {
     /** ids passed to every `ack` call */
     acked: string[][] = [];
 
-    private wakeupListeners: ((recipient: MessageParty) => void)[] = [];
+    /** `signal` passed to every `pull` call (undefined when none was given) */
+    pullSignals: (AbortSignal | undefined)[] = [];
 
-    private parkedResolvers: ((value: MessagePullResponse) => void)[] = [];
+    private wakeupListeners: ((recipient: MessageParty) => void)[] = [];
 
     send = async (): Promise<string[]> => [];
 
-    pull = async (query?: MessagePullQuery): Promise<MessagePullResponse> => {
+    pull = async (query?: MessagePullQuery, options?: HubPullOptions): Promise<MessagePullResponse> => {
+        this.pullSignals.push(options?.signal);
+
         // Hub contract: return pending messages immediately; only a long-poll with an empty
-        // mailbox parks until a message arrives (here: until released / stopped).
+        // mailbox parks until a message arrives (here: until aborted).
         const nextBatch = this.pullBatches.shift();
 
         if (nextBatch) {
@@ -43,8 +46,16 @@ export class FakeInboundHubClient implements IHubClient {
         }
 
         if (query?.wait != null) {
-            return new Promise<MessagePullResponse>((resolve) => {
-                this.parkedResolvers.push(resolve);
+            return new Promise<MessagePullResponse>((_resolve, reject) => {
+                const signal = options?.signal;
+
+                if (signal?.aborted) {
+                    reject(signal.reason);
+
+                    return;
+                }
+
+                signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
             });
         }
 
@@ -76,16 +87,5 @@ export class FakeInboundHubClient implements IHubClient {
 
     get wakeupListenerCount(): number {
         return this.wakeupListeners.length;
-    }
-
-    /** test helper: resolve any parked long-poll pulls with an empty batch */
-    releaseParked(): void {
-        const resolvers = this.parkedResolvers;
-
-        this.parkedResolvers = [];
-
-        for (const resolve of resolvers) {
-            resolve({ messages: [] });
-        }
     }
 }
