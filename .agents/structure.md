@@ -31,23 +31,27 @@ apps/server-messenger/src/
 │   ├── analysis/               # IParticipantResolver, IAnalysisClientLookup + assertClientOwnsAnalysis (scope policy)
 │   ├── authz/                  # IPermissionCheckGateway — capability check
 │   ├── messaging/              # outbound send / broadcast orchestration
-│   └── inbound/                # inbound delivery loop (pull → decrypt → deliver → ack)
+│   └── inbound/                # batch decrypt → deliver → ack (InboundBatchProcessor)
 ├── adapters/                   # External system implementations
 │   ├── http/controllers/       # Container-facing REST controllers (thin) + validup/zod validators
-│   ├── http/middleware/        # request permission-evaluator override (Authup over HTTP)
+│   ├── http/middleware/built-in/ # request permission-evaluator override (Authup over HTTP)
 │   ├── hub/                    # IHubClient impl (messenger-http-kit + SSE wakeup)
 │   ├── crypto/                 # ICryptoService impl (@privateaim/kit crypto/message)
 │   ├── core/                   # IParticipantResolver impl (server-core)
 │   ├── authz/                  # Authup permission gateway + IPermissionProvider
 │   └── delivery/               # IDeliveryService impl (webhook fan-out)
+├── components/
+│   └── inbound-delivery/       # hubwire interval component: wakeup/long-poll → batch processor
 ├── app/                        # Orchestration & DI wiring
 │   ├── builder.ts              # ServerMessengerApplicationBuilder
 │   ├── factory.ts              # createApplication()
 │   └── modules/
 │       ├── config/             # ConfigModule (env, validation, defaults)
-│       ├── components/         # ComponentsModule (delivery + crypto + Hub link)
+│       ├── hub/                # HubModule (Hub client + wakeup source)
+│       ├── crypto/             # CryptoModule (ICryptoService)
+│       ├── delivery/           # DeliveryModule (IDeliveryService)
 │       ├── core-client/        # CoreClientModule (server-core resolver + lookup)
-│       ├── inbound/            # InboundModule (starts the delivery loop)
+│       ├── components/         # ComponentsModule (hubwire component group, inbound delivery)
 │       └── http/               # HTTPModule (routup server + controllers)
 ├── cli/                        # CLI entry point (citty)
 └── constants.ts
@@ -56,6 +60,6 @@ apps/server-messenger/src/
 ## Dependency Rule
 
 - **core/ → nothing** (only external domain packages: `@privateaim/kit`,
-  `@privateaim/messenger-kit`, `@privateaim/server-kit`, `@ebec/http`, …)
+  `@privateaim/messenger-kit`, `@privateaim/server-kit`, `@privateaim/errors`, …)
 - **adapters/ → core/ and app/**
 - **app/ → core/ and adapters/**

@@ -127,16 +127,17 @@ src/
 │   ├── analysis/      #   participant resolver + analysis-scope policy
 │   ├── authz/         #   capability-check gateway port
 │   ├── messaging/     #   outbound send / broadcast orchestration
-│   └── inbound/       #   inbound delivery loop (pull → decrypt → deliver → ack)
+│   └── inbound/       #   inbound batch (decrypt → deliver → ack)
+├── components/        # hubwire components (inbound-delivery)
 ├── adapters/          # external implementations
-│   ├── http/          #   routup controllers + permission-checker middleware
+│   ├── http/          #   routup controllers + permission-checker middleware (middleware/built-in)
 │   ├── hub/           #   HubClient + reconnecting SSE wakeup source
 │   ├── crypto/        #   CryptoService over @privateaim/kit
 │   ├── core/          #   server-core participant resolver
 │   ├── authz/         #   Authup permission gateway + provider
 │   └── delivery/      #   in-memory webhook delivery
 └── app/               # orchestration — builder, factory, DI modules
-    └── modules/       #   config · components · core-client · inbound · http
+    └── modules/       #   config · hub · crypto · delivery · core-client · components · http
 ```
 
 ## License

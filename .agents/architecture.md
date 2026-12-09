@@ -39,7 +39,7 @@ deliver: Node Messenger ──[decrypt]──▶ webhook POST to the analysis co
 | `IPermissionCheckGateway`| Check the `ANALYSIS_SELF_MESSAGE_BROKER_USE` capability against Authup over HTTP |
 
 Outbound send/broadcast orchestration lives in `core/messaging`; the inbound pull → decrypt →
-deliver → ack loop in `core/inbound`. The analysis-scope rule is the pure function
+deliver → ack batch step in `core/inbound`, run by the `inbound-delivery` hubwire component. The analysis-scope rule is the pure function
 `assertClientOwnsAnalysis` (`core/analysis`), not a port.
 
 ### Authorization

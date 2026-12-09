@@ -15,13 +15,13 @@ import {
 } from '@privateaim/server-http-kit';
 import { App, defineCoreHandler } from 'routup';
 import { describe, expect, it } from 'vitest';
+import type { AuthorizationMiddlewareTokenVerifier } from '../../../../src/adapters/http/middleware/index.ts';
 import {
+    mountPermissionChecker,
     withoutAuthorizationCatalog,
     withoutIntrospectionPermissions,
-} from '../../../../src/adapters/http/middleware/authorization.ts';
-import { mountPermissionChecker } from '../../../../src/adapters/http/middleware/permission-checker.ts';
-import type { AuthorizationMiddlewareTokenVerifier } from '../../../../src/adapters/http/middleware/types.ts';
-import { FakePermissionCheckGateway } from '../authz/fake-permission-gateway.ts';
+} from '../../../../src/adapters/http/middleware/index.ts';
+import { FakePermissionCheckGateway } from '../../adapters/authz/fake-permission-gateway.ts';
 
 /**
  * A verifier answering a `global`-scope client token that carries introspection grants:

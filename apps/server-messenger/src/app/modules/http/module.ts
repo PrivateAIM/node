@@ -26,8 +26,11 @@ import {
     mountMiddlewares,
 } from '@privateaim/server-http-kit';
 import { AuthupPermissionGateway } from '../../../adapters/authz/index.ts';
-import { withoutAuthorizationCatalog, withoutIntrospectionPermissions } from '../../../adapters/http/middleware/authorization.ts';
-import { mountPermissionChecker } from '../../../adapters/http/middleware/permission-checker.ts';
+import {
+    mountPermissionChecker,
+    withoutAuthorizationCatalog,
+    withoutIntrospectionPermissions,
+} from '../../../adapters/http/middleware/index.ts';
 import { ConfigInjectionKey } from '../config/constants.ts';
 import { createControllers } from './controller.ts';
 import type { HTTPServer } from './types.ts';
