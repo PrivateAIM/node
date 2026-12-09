@@ -20,6 +20,7 @@ export class FakeAnalysisClientLookup implements IAnalysisClientLookup {
 
     getClientId = async (analysisId: string): Promise<string | null> => {
         this.calls.push(analysisId);
+
         return this.clientIdByAnalysis.get(analysisId) ?? null;
     };
 }

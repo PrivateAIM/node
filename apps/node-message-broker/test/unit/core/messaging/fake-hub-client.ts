@@ -19,8 +19,10 @@ export class FakeHubClient implements IHubClient {
 
     send = async (input: SendMessageRequest): Promise<string[]> => {
         this.sends.push(input);
+
         return input.recipients.map(() => {
             this.counter += 1;
+
             return `msg-${this.counter}`;
         });
     };

@@ -43,14 +43,17 @@ export class AuthupPermissionGateway implements IPermissionCheckGateway {
 
     constructor(ctx: AuthupPermissionGatewayContext) {
         this.client = ctx.client;
+
         const ttl = ctx.cacheTtlMs ?? DEFAULT_TTL_MS;
         const max = Math.max(1, ctx.cacheMax ?? DEFAULT_MAX);
+
         // ttl <= 0 disables caching outright (an LRUCache with no ttl would cache forever).
         this.cache = ttl > 0 ? new LRUCache<string, Promise<boolean>>({ max, ttl }) : undefined;
     }
 
     holds(permission: string, identity: CallerIdentity): Promise<boolean> {
         const { cache } = this;
+
         if (!cache) {
             return this.check(permission, identity);
         }
@@ -58,11 +61,13 @@ export class AuthupPermissionGateway implements IPermissionCheckGateway {
         const key = this.buildKey(permission, identity);
 
         const cached = cache.get(key);
+
         if (cached) {
             return cached;
         }
 
         const pending = this.check(permission, identity);
+
         cache.set(key, pending);
         // don't let a transient network/5xx failure stick in the cache
         pending.catch(() => {

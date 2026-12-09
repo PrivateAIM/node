@@ -15,6 +15,7 @@ function setup() {
     const client = new FakeMessengerClient();
     const wakeup = new FakeWakeupSource();
     const hubClient = new HubClient({ client, wakeup });
+
     return {
         client, 
         wakeup, 
@@ -27,6 +28,7 @@ describe('adapters/hub/client', () => {
 
     it('relays send to the messenger client and returns the persisted ids', async () => {
         const { client, hubClient } = setup();
+
         client.sendResult = ['m1', 'm2'];
 
         const request: SendMessageRequest = { recipients: [recipient], data: 'cipher' };
@@ -38,6 +40,7 @@ describe('adapters/hub/client', () => {
 
     it('forwards the pull query and returns the response', async () => {
         const { client, hubClient } = setup();
+
         client.pullResult = {
             messages: [{
                 id: 'm1',
@@ -69,7 +72,10 @@ describe('adapters/hub/client', () => {
         const { wakeup, hubClient } = setup();
         const received: MessageParty[] = [];
 
-        const unsubscribe = hubClient.onWakeup((party) => received.push(party));
+        const unsubscribe = hubClient.onWakeup((party) => {
+            received.push(party);
+        });
+
         wakeup.emit({ recipient });
         unsubscribe();
         wakeup.emit({ recipient });

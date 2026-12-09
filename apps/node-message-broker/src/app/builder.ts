@@ -40,6 +40,7 @@ export class ServerMessageBrokerApplicationBuilder extends BaseApplicationBuilde
         }
 
         this.modules.push(instance ?? factory());
+
         return this;
     }
 }

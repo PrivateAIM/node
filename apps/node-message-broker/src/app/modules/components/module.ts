@@ -45,10 +45,12 @@ export class ComponentsModule implements IModule {
         const logger = loggerResult.success ? loggerResult.data : undefined;
 
         const delivery = new MemoryDeliveryService();
+
         container.register(ComponentsInjectionKey.Delivery, { useValue: delivery });
 
         // node-to-node E2E crypto; the operator supplies the single ECDH private key.
         const crypto = new CryptoService({ privateKey: config.nodePrivateKey });
+
         container.register(ComponentsInjectionKey.Crypto, { useValue: crypto });
 
         // node-client credentials authenticate every Hub interaction; this creator
@@ -66,6 +68,7 @@ export class ComponentsModule implements IModule {
             baseURL: config.authupURL,
             tokenCreator,
         });
+
         authHook.attach(client);
         this.authHook = authHook;
 
@@ -79,12 +82,13 @@ export class ComponentsModule implements IModule {
         const hubBaseURL = config.hubURL.endsWith('/') ? config.hubURL : `${config.hubURL}/`;
 
         const wakeup = new SseWakeupSource({
-            url: new URL('messages/stream', hubBaseURL).toString(),
+            url: new URL('messages/stream', hubBaseURL).href,
             authorization: async () => `Bearer ${(await wakeupTokenCreator()).access_token}`,
             logger,
         });
 
         const hubClient = new HubClient({ client, wakeup });
+
         container.register(ComponentsInjectionKey.HubClient, { useValue: hubClient });
 
         // tests don't reach a live Hub; skip opening the reconnecting stream.
@@ -103,11 +107,13 @@ export class ComponentsModule implements IModule {
 
         // The auth hook owns a token-refresh timer; drop it so it can't fire (and
         // hit Authup) after shutdown.
-        if (this.authHook) {
-            this.authHook.disable();
-            this.authHook.clearTimer();
-            this.authHook = undefined;
+        if (!this.authHook) {
+            return;
         }
+
+        this.authHook.disable();
+        this.authHook.clearTimer();
+        this.authHook = undefined;
     }
 }
 
@@ -127,13 +133,16 @@ function createCachedTokenCreator(
 
     return async () => {
         const now = Date.now();
+
         if (cached && now < expiresAt) {
             return cached;
         }
 
         const grant = await inner();
+
         cached = grant;
         expiresAt = now + Math.max(0, grant.expires_in - EXPIRY_MARGIN_SECONDS) * 1000;
+
         return grant;
     };
 }

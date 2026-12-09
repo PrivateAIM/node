@@ -12,6 +12,7 @@ import { SseWakeupSource, parseSseStream } from '../../../../src/adapters/hub/in
 
 async function* chunksOf(parts: string[]): AsyncGenerator<Uint8Array> {
     const encoder = new TextEncoder();
+
     for (const part of parts) {
         yield encoder.encode(part);
     }
@@ -20,11 +21,13 @@ async function* chunksOf(parts: string[]): AsyncGenerator<Uint8Array> {
 /** Stream that emits `parts` then closes. */
 function streamFrom(parts: string[]): ReadableStream<Uint8Array> {
     const encoder = new TextEncoder();
+
     return new ReadableStream({
         start(controller) {
             for (const part of parts) {
                 controller.enqueue(encoder.encode(part));
             }
+
             controller.close();
         },
     });
@@ -33,11 +36,13 @@ function streamFrom(parts: string[]): ReadableStream<Uint8Array> {
 /** Stream that emits `parts` then stays open until `signal` aborts. */
 function openStream(parts: string[], signal?: AbortSignal | null): ReadableStream<Uint8Array> {
     const encoder = new TextEncoder();
+
     return new ReadableStream({
         start(controller) {
             for (const part of parts) {
                 controller.enqueue(encoder.encode(part));
             }
+
             const abort = () => {
                 try {
                     controller.error(new Error('aborted'));
@@ -45,6 +50,7 @@ function openStream(parts: string[], signal?: AbortSignal | null): ReadableStrea
                     // stream already closed/errored
                 }
             };
+
             if (signal) {
                 if (signal.aborted) {
                     abort();
@@ -62,16 +68,13 @@ function pendingEvent(recipient: { type: string, id: string }): string {
 
 describe('adapters/hub/parseSseStream', () => {
     it('parses events split across chunk boundaries, joins data, skips comments', async () => {
-        const events = [];
-        for await (const event of parseSseStream(chunksOf([
+        const events = await Array.fromAsync(parseSseStream(chunksOf([
             'event: messagePen',
             'ding\ndata: {"recipient"',
             ':{"type":"client","id":"n1"}}\n\n',
             ': heartbeat-comment\n\n',
             'event: ping\ndata: 1\n\n',
-        ]))) {
-            events.push(event);
-        }
+        ])));
 
         expect(events).toEqual([
             { event: 'messagePending', data: '{"recipient":{"type":"client","id":"n1"}}' },
@@ -80,12 +83,9 @@ describe('adapters/hub/parseSseStream', () => {
     });
 
     it('parses CRLF-delimited streams', async () => {
-        const events = [];
-        for await (const event of parseSseStream(chunksOf([
+        const events = await Array.fromAsync(parseSseStream(chunksOf([
             'event: messagePending\r\ndata: {"recipient":{"type":"client","id":"n1"}}\r\n\r\n',
-        ]))) {
-            events.push(event);
-        }
+        ])));
 
         expect(events).toEqual([
             { event: 'messagePending', data: '{"recipient":{"type":"client","id":"n1"}}' },
@@ -93,13 +93,10 @@ describe('adapters/hub/parseSseStream', () => {
     });
 
     it('handles a CRLF that straddles a chunk boundary', async () => {
-        const events = [];
-        for await (const event of parseSseStream(chunksOf([
+        const events = await Array.fromAsync(parseSseStream(chunksOf([
             'data: a\r',
             '\ndata: b\r\n\r\n',
-        ]))) {
-            events.push(event);
-        }
+        ])));
 
         expect(events).toEqual([{ event: 'message', data: 'a\nb' }]);
     });
@@ -112,10 +109,7 @@ describe('adapters/hub/SseWakeupSource', () => {
 
     it('dispatches messagePending events and ignores heartbeats', async () => {
         const received: MessagePendingEvent[] = [];
-        let signal: () => void = () => {};
-        const fired = new Promise<void>((resolve) => {
-            signal = resolve;
-        });
+        const { promise: fired, resolve: signal } = Promise.withResolvers<void>();
 
         const fetchFn: typeof fetch = async () => new Response(
             streamFrom([
@@ -147,10 +141,7 @@ describe('adapters/hub/SseWakeupSource', () => {
 
     it('ignores malformed JSON and recipients missing type/id', async () => {
         const received: MessagePendingEvent[] = [];
-        let signal: () => void = () => {};
-        const fired = new Promise<void>((resolve) => {
-            signal = resolve;
-        });
+        const { promise: fired, resolve: signal } = Promise.withResolvers<void>();
 
         const fetchFn: typeof fetch = async () => new Response(
             streamFrom([
@@ -183,17 +174,16 @@ describe('adapters/hub/SseWakeupSource', () => {
 
     it('reconnects after a failed connection and then dispatches', async () => {
         const received: MessagePendingEvent[] = [];
-        let signal: () => void = () => {};
-        const fired = new Promise<void>((resolve) => {
-            signal = resolve;
-        });
+        const { promise: fired, resolve: signal } = Promise.withResolvers<void>();
 
         let calls = 0;
         const fetchFn: typeof fetch = async (_input, init) => {
             calls += 1;
+
             if (calls === 1) {
                 return new Response(streamFrom([]), { status: 503 });
             }
+
             return new Response(
                 openStream([pendingEvent(recipient)], init?.signal),
                 { status: 200, headers: { 'content-type': 'text/event-stream' } },
@@ -223,14 +213,12 @@ describe('adapters/hub/SseWakeupSource', () => {
 
     it('drops a silent connection via the idle watchdog and reconnects', async () => {
         const received: MessagePendingEvent[] = [];
-        let signal: () => void = () => {};
-        const fired = new Promise<void>((resolve) => {
-            signal = resolve;
-        });
+        const { promise: fired, resolve: signal } = Promise.withResolvers<void>();
 
         let calls = 0;
         const fetchFn: typeof fetch = async (_input, init) => {
             calls += 1;
+
             if (calls === 1) {
                 // open but silent — only the idle watchdog can end it
                 return new Response(
@@ -238,6 +226,7 @@ describe('adapters/hub/SseWakeupSource', () => {
                     { status: 200, headers: { 'content-type': 'text/event-stream' } },
                 );
             }
+
             return new Response(
                 openStream([pendingEvent(recipient)], init?.signal),
                 { status: 200, headers: { 'content-type': 'text/event-stream' } },
@@ -269,6 +258,7 @@ describe('adapters/hub/SseWakeupSource', () => {
         let calls = 0;
         const fetchFn: typeof fetch = async (_input, init) => {
             calls += 1;
+
             return new Response(
                 openStream([], init?.signal),
                 { status: 200, headers: { 'content-type': 'text/event-stream' } },
@@ -297,6 +287,7 @@ describe('adapters/hub/SseWakeupSource', () => {
         let calls = 0;
         const fetchFn: typeof fetch = async () => {
             calls += 1;
+
             return new Response(streamFrom([]), { status: 200 });
         };
 

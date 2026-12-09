@@ -25,17 +25,20 @@ const ECDH_PARAMS = { name: 'ECDH', namedCurve: 'P-256' } as const;
 
 async function generatePair() {
     const algo = new CryptoAsymmetricAlgorithm(ECDH_PARAMS);
+
     return algo.generateKeyPair();
 }
 
 async function privHex(pair: CryptoKeyPair) {
     const pem = await exportAsymmetricPrivateKey(pair.privateKey);
-    return Buffer.from(pem, 'utf8').toString('hex');
+
+    return Buffer.from(pem, 'utf8').toHex();
 }
 
 async function pubHex(pair: CryptoKeyPair) {
     const pem = await exportAsymmetricPublicKey(pair.publicKey);
-    return Buffer.from(pem, 'utf8').toString('hex');
+
+    return Buffer.from(pem, 'utf8').toHex();
 }
 
 /** Two configured nodes (A, B) plus their hex-encoded keys. */
@@ -184,6 +187,7 @@ describe('adapters/crypto/service', () => {
         // flip a whole byte on the decoded frame so the change can't be lost to
         // base64 padding; the first byte lives in the HKDF salt
         const raw = Buffer.from(frame, 'base64');
+
         raw[0] ^= 0xff;
 
         await expect(serviceB.open(raw.toString('base64'), aPubHex)).rejects.toThrow();
@@ -201,6 +205,7 @@ describe('adapters/crypto/service', () => {
 
         // the last byte lives in the GCM auth tag
         const raw = Buffer.from(frame, 'base64');
+
         raw[raw.length - 1] ^= 0xff;
 
         await expect(serviceB.open(raw.toString('base64'), aPubHex)).rejects.toThrow();
@@ -241,7 +246,7 @@ describe('adapters/crypto/service', () => {
 
     it('rejects seal when the private key is hex but not a valid PEM/DER key', async () => {
         const { bPubHex } = await setup();
-        const service = new CryptoService({ privateKey: Buffer.from('not a pem', 'utf8').toString('hex') });
+        const service = new CryptoService({ privateKey: Buffer.from('not a pem', 'utf8').toHex() });
 
         await expect(service.seal('x', bPubHex)).rejects.toThrow();
     });
@@ -266,6 +271,7 @@ describe('adapters/crypto/service', () => {
         });
 
         const peers = [await generatePair(), await generatePair(), await generatePair()];
+
         for (const peer of peers) {
             await service.seal('x', await pubHex(peer));
         }
@@ -275,6 +281,7 @@ describe('adapters/crypto/service', () => {
 
         // an evicted peer is simply re-imported on next use — still seals
         const frame = await service.seal('y', await pubHex(peers[0]));
+
         expect(typeof frame).toBe('string');
         expect(service.cacheSize).toBeLessThanOrEqual(2);
     });

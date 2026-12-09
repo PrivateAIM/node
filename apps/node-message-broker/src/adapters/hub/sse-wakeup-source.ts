@@ -57,18 +57,23 @@ export async function* parseSseStream(
         // Normalise CR / CRLF to LF (SSE spec). A trailing CR is held back: it
         // may be the first half of a CRLF that is split across two chunks.
         let trailingCr = '';
+
         if (buffer.endsWith('\r')) {
             trailingCr = '\r';
             buffer = buffer.slice(0, -1);
         }
+
         buffer = buffer.replace(/\r\n?/g, '\n') + trailingCr;
 
         let boundary = buffer.indexOf('\n\n');
+
         while (boundary !== -1) {
             const block = buffer.slice(0, boundary);
+
             buffer = buffer.slice(boundary + 2);
 
             const event = parseSseBlock(block);
+
             if (event) {
                 yield event;
             }
@@ -90,6 +95,7 @@ function parseSseBlock(block: string): SseEvent | undefined {
         const separator = line.indexOf(':');
         const field = separator === -1 ? line : line.slice(0, separator);
         let value = separator === -1 ? '' : line.slice(separator + 1);
+
         if (value.startsWith(' ')) {
             value = value.slice(1);
         }
@@ -114,11 +120,13 @@ function isMessagePendingEvent(value: unknown): value is MessagePendingEvent {
     }
 
     const { recipient } = value as { recipient?: unknown };
+
     if (typeof recipient !== 'object' || recipient === null) {
         return false;
     }
 
     const { type, id } = recipient as { type?: unknown, id?: unknown };
+
     return typeof type === 'string' && typeof id === 'string';
 }
 
@@ -126,12 +134,15 @@ async function* readableToAsyncIterable(
     stream: ReadableStream<Uint8Array>,
 ): AsyncIterable<Uint8Array> {
     const reader = stream.getReader();
+
     try {
         for (;;) {
             const { done, value } = await reader.read();
+
             if (done) {
                 break;
             }
+
             if (value) {
                 yield value;
             }
@@ -185,6 +196,7 @@ export class SseWakeupSource implements IWakeupSource {
 
     subscribe(listener: (event: MessagePendingEvent) => void): () => void {
         this.listeners.add(listener);
+
         return () => {
             this.listeners.delete(listener);
         };
@@ -204,10 +216,13 @@ export class SseWakeupSource implements IWakeupSource {
         this.running = false;
         this.stopController?.abort();
         this.connController?.abort();
-        if (this.loop) {
-            await this.loop;
-            this.loop = undefined;
+
+        if (!this.loop) {
+            return;
         }
+
+        await this.loop;
+        this.loop = undefined;
     }
 
     protected async run(): Promise<void> {
@@ -228,11 +243,13 @@ export class SseWakeupSource implements IWakeupSource {
 
     protected async connect(): Promise<void> {
         const { stopController } = this;
+
         if (!stopController) {
             return;
         }
 
         const conn = new AbortController();
+
         this.connController = conn;
 
         const authorization = await this.authorization();
@@ -254,10 +271,13 @@ export class SseWakeupSource implements IWakeupSource {
             if (this.idleTimeoutMs <= 0) {
                 return;
             }
+
             if (idleTimer) {
                 clearTimeout(idleTimer);
             }
+
             idleTimer = setTimeout(() => conn.abort(), this.idleTimeoutMs);
+
             if (typeof idleTimer.unref === 'function') {
                 idleTimer.unref();
             }
@@ -265,8 +285,10 @@ export class SseWakeupSource implements IWakeupSource {
 
         try {
             armIdle();
+
             for await (const event of parseSseStream(readableToAsyncIterable(response.body))) {
                 armIdle();
+
                 if (event.event === WakeupEventName.MESSAGE_PENDING) {
                     this.dispatch(event.data);
                 }
@@ -280,6 +302,7 @@ export class SseWakeupSource implements IWakeupSource {
 
     protected dispatch(data: string): void {
         let parsed: unknown;
+
         try {
             parsed = JSON.parse(data);
         } catch {
@@ -302,8 +325,10 @@ export class SseWakeupSource implements IWakeupSource {
     protected delay(ms: number): Promise<void> {
         return new Promise((resolve) => {
             const signal = this.stopController?.signal;
+
             if (signal?.aborted) {
                 resolve();
+
                 return;
             }
 
@@ -317,6 +342,7 @@ export class SseWakeupSource implements IWakeupSource {
                 signal?.removeEventListener('abort', onAbort);
                 resolve();
             }, ms);
+
             if (typeof timer.unref === 'function') {
                 timer.unref();
             }

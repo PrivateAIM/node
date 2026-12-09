@@ -30,6 +30,7 @@ export class HttpPermissionProvider implements IPermissionProvider {
 
     async findOne(criteria: PermissionGetOptions): Promise<PermissionPolicyBinding | null> {
         const granted = await this.gateway.holds(criteria.name, this.identity);
+
         if (!granted) {
             return null;
         }

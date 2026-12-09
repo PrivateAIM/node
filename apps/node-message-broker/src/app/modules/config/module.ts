@@ -26,14 +26,17 @@ export class ConfigModule implements IModule {
 
     async setup(container: IContainer): Promise<void> {
         const config = this.instance ?? await this.read();
+
         container.register(ConfigInjectionKey, { useValue: config });
     }
 
     private async read(): Promise<Config> {
         const raw = readConfigFromEnv();
         const config = await normalizeConfig(raw);
+
         // env-derived startup only: refuse to run in production on development defaults.
         assertProductionConfig(config);
+
         return config;
     }
 }

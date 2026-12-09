@@ -17,19 +17,24 @@ export class MemoryDeliveryService implements IDeliveryService {
 
     async register(subscription: WebhookSubscription): Promise<void> {
         let set = this.subscriptions.get(subscription.analysisId);
+
         if (!set) {
             set = new Set();
             this.subscriptions.set(subscription.analysisId, set);
         }
+
         set.add(subscription.webhookUrl);
     }
 
     async unregister(analysisId: string, webhookUrl: string): Promise<void> {
         const set = this.subscriptions.get(analysisId);
+
         if (!set) {
             return;
         }
+
         set.delete(webhookUrl);
+
         if (set.size === 0) {
             this.subscriptions.delete(analysisId);
         }
@@ -37,14 +42,17 @@ export class MemoryDeliveryService implements IDeliveryService {
 
     async list(analysisId: string): Promise<WebhookSubscription[]> {
         const set = this.subscriptions.get(analysisId);
+
         if (!set) {
             return [];
         }
+
         return [...set].map((webhookUrl) => ({ analysisId, webhookUrl }));
     }
 
     async deliver(analysisId: string, message: unknown): Promise<void> {
         const set = this.subscriptions.get(analysisId);
+
         if (!set || set.size === 0) {
             return;
         }

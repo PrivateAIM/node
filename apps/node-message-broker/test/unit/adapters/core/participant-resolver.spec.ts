@@ -25,6 +25,7 @@ function node(over: Partial<CoreNode> = {}): CoreNode {
 function setup() {
     const provider = new FakeAnalysisNodeProvider();
     const resolver = new ParticipantResolver({ provider, selfClientId: SELF_CLIENT_ID });
+
     return {
         provider,
         resolver,
@@ -34,6 +35,7 @@ function setup() {
 describe('adapters/core/participant-resolver', () => {
     it('resolves participants and maps the node fields', async () => {
         const { provider, resolver } = setup();
+
         provider.nodesByAnalysis.set('a1', [
             node({
                 id: 'n1', 
@@ -70,6 +72,7 @@ describe('adapters/core/participant-resolver', () => {
 
     it('skips participants missing a client id or public key', async () => {
         const { provider, resolver } = setup();
+
         provider.nodesByAnalysis.set('a1', [
             node({
                 id: 'ok', 
@@ -95,6 +98,7 @@ describe('adapters/core/participant-resolver', () => {
 
     it('resolveSelf returns the participant matching this node client id', async () => {
         const { provider, resolver } = setup();
+
         provider.nodesByAnalysis.set('a1', [
             node({
                 id: 'other', 
@@ -120,6 +124,7 @@ describe('adapters/core/participant-resolver', () => {
 
     it('resolveSelf returns undefined when this node is not a participant', async () => {
         const { provider, resolver } = setup();
+
         provider.nodesByAnalysis.set('a1', [node({
             id: 'other', 
             client_id: 'c-other', 
@@ -138,6 +143,7 @@ describe('adapters/core/participant-resolver', () => {
 
     it('caches resolution per analysis within the ttl', async () => {
         const { provider, resolver } = setup();
+
         provider.nodesByAnalysis.set('a1', [node()]);
 
         await resolver.resolve('a1');
@@ -148,6 +154,7 @@ describe('adapters/core/participant-resolver', () => {
 
     it('does not cache a failed resolution', async () => {
         const { provider, resolver } = setup();
+
         provider.error = new Error('core unavailable');
 
         await expect(resolver.resolve('a1')).rejects.toThrow('core unavailable');
@@ -172,6 +179,7 @@ describe('adapters/core/participant-resolver', () => {
             selfClientId: SELF_CLIENT_ID, 
             cacheTtlMs: 0, 
         });
+
         provider.nodesByAnalysis.set('a1', [node()]);
 
         await resolver.resolve('a1');

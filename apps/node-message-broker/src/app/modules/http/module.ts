@@ -25,7 +25,7 @@ import { AuthupPermissionGateway } from '../../../adapters/authz/index.ts';
 import { mountPermissionChecker } from '../../../adapters/http/middleware/permission-checker.ts';
 import { ConfigInjectionKey } from '../config/constants.ts';
 import { createControllers } from './controller.ts';
-import type { HTTPServer } from './constants.ts';
+import type { HTTPServer } from './types.ts';
 import { HTTPInjectionKey } from './constants.ts';
 
 export class HTTPModule implements IModule {
@@ -85,6 +85,7 @@ export class HTTPModule implements IModule {
         // applies and no Authup client is reachable.
         if (authupResult.success && !isTestEnvironment) {
             const gateway = new AuthupPermissionGateway({ client: authupResult.data });
+
             mountPermissionChecker(app, gateway);
         }
 

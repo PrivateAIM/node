@@ -128,12 +128,14 @@ describe('adapters/http/controllers/messages', () => {
 
         expect(hub.sends).toHaveLength(2);
         expect(crypto.sealCalls.map((call) => call.recipientPublicKey).sort()).toEqual(['pk-b', 'pk-c']);
+
         // the opaque JSON payload is serialized and sealed verbatim for every recipient
         for (const call of crypto.sealCalls) {
             expect(JSON.parse(call.data as string)).toEqual(message);
         }
 
         const recipientClientIds = hub.sends.flatMap((send) => send.recipients.map((recipient) => recipient.id));
+
         expect(recipientClientIds.sort()).toEqual(['client-b', 'client-c']);
     });
 
@@ -192,6 +194,7 @@ describe('adapters/http/controllers/messages', () => {
         expect(event.response.status).toBe(202);
 
         const recipientClientIds = hub.sends.flatMap((send) => send.recipients.map((recipient) => recipient.id));
+
         expect(recipientClientIds.sort()).toEqual(['client-b', 'client-c']);
     });
 
@@ -219,6 +222,7 @@ describe('adapters/http/controllers/messages', () => {
 
     it('404s when no self participant exists for the analysis', async () => {
         const { controller, resolver } = setup();
+
         resolver.selfByAnalysis.delete('a1');
 
         await expect(controller.getSelfParticipant('a1', createEvent().event))

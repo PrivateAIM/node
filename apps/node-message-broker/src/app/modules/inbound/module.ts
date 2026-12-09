@@ -49,9 +49,11 @@ export class InboundModule implements IModule {
     }
 
     async teardown(): Promise<void> {
-        if (this.processor) {
-            await this.processor.stop();
-            this.processor = undefined;
+        if (!this.processor) {
+            return;
         }
+
+        await this.processor.stop();
+        this.processor = undefined;
     }
 }

@@ -23,9 +23,11 @@ export class FakePermissionCheckClient {
     permission = {
         check: async (idOrName: string, data?: Record<string, unknown>): Promise<{ status: string }> => {
             this.calls.push({ idOrName, data });
+
             if (this.error) {
                 throw this.error;
             }
+
             return { status: this.status };
         },
     };

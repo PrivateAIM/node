@@ -22,6 +22,7 @@ describe('core/analysis/policy', () => {
         const analyses = new FakeAnalysisClientLookup();
 
         const error = await assertClientOwnsAnalysis(analyses, 'a1', undefined).catch((err) => err);
+
         expect(error).toBeInstanceOf(ForbiddenError);
         expect(error.message).toMatch(/not bound to a client/i);
         // the analysis is never looked up once the caller has no client
@@ -32,15 +33,18 @@ describe('core/analysis/policy', () => {
         const analyses = new FakeAnalysisClientLookup();
 
         const error = await assertClientOwnsAnalysis(analyses, 'unknown', 'client-analysis').catch((err) => err);
+
         expect(error).toBeInstanceOf(ForbiddenError);
         expect(error.message).toMatch(/does not belong to this analysis/i);
     });
 
     it('rejects when the caller client does not own the analysis with a ForbiddenError', async () => {
         const analyses = new FakeAnalysisClientLookup();
+
         analyses.clientIdByAnalysis.set('a1', 'client-other');
 
         const error = await assertClientOwnsAnalysis(analyses, 'a1', 'client-analysis').catch((err) => err);
+
         expect(error).toBeInstanceOf(ForbiddenError);
         expect(error.message).toMatch(/does not belong to this analysis/i);
     });

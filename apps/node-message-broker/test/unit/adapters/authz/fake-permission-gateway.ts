@@ -22,9 +22,11 @@ export class FakePermissionCheckGateway implements IPermissionCheckGateway {
 
     holds = async (permission: string, identity: CallerIdentity): Promise<boolean> => {
         this.calls.push({ permission, identity });
+
         if (this.error) {
             throw this.error;
         }
+
         return this.result;
     };
 }

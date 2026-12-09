@@ -22,9 +22,11 @@ export class FakeAnalysisNodeProvider implements IAnalysisNodeProvider {
 
     list = async (analysisId: string): Promise<CoreNode[]> => {
         this.calls.push(analysisId);
+
         if (this.error) {
             throw this.error;
         }
+
         return this.nodesByAnalysis.get(analysisId) ?? [];
     };
 }

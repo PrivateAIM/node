@@ -39,7 +39,9 @@ describe('adapters/authz/authup-permission-gateway', () => {
 
     it('denies on any non-success status', async () => {
         const client = new FakePermissionCheckClient();
+
         client.status = 'error';
+
         const gateway = new AuthupPermissionGateway({ client });
 
         await expect(gateway.holds('analysis_self_message_broker_use', IDENTITY)).resolves.toBe(false);
@@ -72,7 +74,9 @@ describe('adapters/authz/authup-permission-gateway', () => {
 
     it('does not cache a transient failure (retries on the next check)', async () => {
         const client = new FakePermissionCheckClient();
+
         client.error = new Error('hub unreachable');
+
         const gateway = new AuthupPermissionGateway({ client });
 
         await expect(gateway.holds('p', IDENTITY)).rejects.toThrow(/hub unreachable/);

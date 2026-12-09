@@ -101,6 +101,7 @@ export class InboundDeliveryProcessor {
 
         const inFlight = this.wakeupInFlight;
         const loop = this.fallbackLoop;
+
         this.fallbackLoop = undefined;
 
         await inFlight?.catch(() => undefined);
@@ -155,25 +156,29 @@ export class InboundDeliveryProcessor {
      */
     protected shouldDeadLetter(message: Message, error: unknown): boolean {
         const permanent = error instanceof InboundProcessingError && error.permanent;
-        const reason = error instanceof Error ? error.message : String(error);
+        const reason = Error.isError(error) ? error.message : String(error);
 
         if (permanent) {
             this.attempts.delete(message.id);
             this.dropped += 1;
             this.deps.logger?.error(`Dropping inbound message ${message.id} (permanent): ${reason}`);
+
             return true;
         }
 
         const attempts = (this.attempts.get(message.id) ?? 0) + 1;
+
         if (attempts >= this.maxAttempts) {
             this.attempts.delete(message.id);
             this.dropped += 1;
             this.deps.logger?.error(`Dropping inbound message ${message.id} after ${attempts} attempts (transient): ${reason}`);
+
             return true;
         }
 
         this.attempts.set(message.id, attempts);
         this.deps.logger?.warn(`Inbound message ${message.id} attempt ${attempts}/${this.maxAttempts} failed (transient): ${reason}`);
+
         return false;
     }
 
@@ -181,6 +186,7 @@ export class InboundDeliveryProcessor {
     protected async drainBacklog(): Promise<void> {
         while (this.running) {
             const { messages } = await this.deps.hub.pull({ limit: this.pullLimit });
+
             if (messages.length === 0) {
                 return;
             }
@@ -197,6 +203,7 @@ export class InboundDeliveryProcessor {
     protected onWakeupSignal(): void {
         if (this.wakeupInFlight) {
             this.wakeupPending = true;
+
             return;
         }
 
@@ -206,10 +213,13 @@ export class InboundDeliveryProcessor {
             })
             .finally(() => {
                 this.wakeupInFlight = undefined;
-                if (this.wakeupPending && this.running) {
-                    this.wakeupPending = false;
-                    this.onWakeupSignal();
+
+                if (!(this.wakeupPending && this.running)) {
+                    return;
                 }
+
+                this.wakeupPending = false;
+                this.onWakeupSignal();
             });
     }
 
@@ -221,6 +231,7 @@ export class InboundDeliveryProcessor {
 
         while (this.running) {
             let result: MessagePullResponse | undefined;
+
             try {
                 result = await Promise.race([
                     this.deps.hub.pull({ limit: this.pullLimit, wait: this.waitMs }),
@@ -230,8 +241,10 @@ export class InboundDeliveryProcessor {
                 if (!this.running) {
                     return;
                 }
+
                 this.deps.logger?.warn(`Inbound long-poll failed: ${(error as Error).message}`);
                 await Promise.race([this.sleep(this.errorBackoffMs), stopped]);
+
                 continue;
             }
 
@@ -253,9 +266,11 @@ export class InboundDeliveryProcessor {
      */
     protected async deliverMessage(message: Message): Promise<void> {
         const analysisId = message.metadata?.analysisId;
+
         if (!analysisId) {
             throw new InboundProcessingError('message carries no analysisId metadata', { permanent: true });
         }
+
         if (typeof message.data !== 'string') {
             throw new InboundProcessingError('message carries no ciphertext payload', { permanent: true });
         }
@@ -266,8 +281,10 @@ export class InboundDeliveryProcessor {
         // so a `metadata.analysisId` relabelled in transit by the untrusted Hub fails to
         // decrypt here rather than being mis-routed to another analysis's webhooks.
         let payload: unknown;
+
         try {
             const plaintext = await this.deps.crypto.open(message.data, senderPublicKey, analysisId);
+
             payload = JSON.parse(this.decoder.decode(plaintext));
         } catch (error) {
             throw new InboundProcessingError('failed to decrypt or parse message payload', { permanent: true, cause: error });
@@ -283,6 +300,7 @@ export class InboundDeliveryProcessor {
     /** Map a sender client id to its node public key via the analysis participant set. */
     protected async resolveSenderPublicKey(analysisId: string, senderId: string): Promise<string> {
         let participants;
+
         try {
             participants = await this.deps.resolver.resolve(analysisId);
         } catch (error) {
@@ -291,6 +309,7 @@ export class InboundDeliveryProcessor {
         }
 
         const sender = participants.find((participant) => participant.clientId === senderId);
+
         if (!sender) {
             throw new InboundProcessingError(`sender '${senderId}' is not a participant of analysis '${analysisId}'`, { permanent: true });
         }

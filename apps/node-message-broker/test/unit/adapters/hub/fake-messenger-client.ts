@@ -32,10 +32,12 @@ export class FakeMessengerClient implements IMessengerClient {
     message: IMessengerMessageApi = {
         send: async (data) => {
             this.sent.push(data);
+
             return this.sendResult;
         },
         pull: async (query) => {
             this.pulled.push(query);
+
             return this.pullResult;
         },
         ack: async (data) => {

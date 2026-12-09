@@ -25,6 +25,7 @@ import { HttpPermissionProvider } from '../../authz/index.ts';
 export function mountPermissionChecker(app: App, gateway: IPermissionCheckGateway): void {
     app.use(defineCoreHandler((event) => {
         const identity = useRequestIdentity(event);
+
         if (identity) {
             const caller: CallerIdentity = {
                 id: identity.id,

@@ -26,6 +26,7 @@ export class FakeCryptoService implements ICryptoService {
             recipientPublicKey, 
             info, 
         });
+
         return `sealed:${recipientPublicKey}`;
     };
 

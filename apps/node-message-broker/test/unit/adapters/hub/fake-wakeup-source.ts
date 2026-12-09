@@ -22,6 +22,7 @@ export class FakeWakeupSource implements IWakeupSource {
 
     subscribe(listener: (event: MessagePendingEvent) => void): () => void {
         this.listeners.add(listener);
+
         return () => {
             this.listeners.delete(listener);
         };

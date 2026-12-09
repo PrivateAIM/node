@@ -43,6 +43,7 @@ export function assertProductionConfig(
 
     const missing = PRODUCTION_REQUIRED_ENV.filter((key) => {
         const value = env[key];
+
         return value === undefined || value === '';
     });
 

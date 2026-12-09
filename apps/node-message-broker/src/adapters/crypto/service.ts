@@ -50,6 +50,7 @@ export class CryptoService implements ICryptoService {
         this.privateKey = ctx.privateKey;
 
         const max = Math.max(1, Math.floor(ctx.publicKeyCacheMax ?? DEFAULT_PUBLIC_KEY_CACHE_MAX));
+
         this.publicKeyCache = new LRUCache<string, Promise<CryptoKey>>({ max });
     }
 
@@ -59,6 +60,7 @@ export class CryptoService implements ICryptoService {
         }
 
         const hex = this.privateKey;
+
         if (!hex) {
             throw new Error('Node private key is not configured (NODE_PRIVATE_KEY is missing).');
         }
@@ -70,17 +72,20 @@ export class CryptoService implements ICryptoService {
         // Cache the in-flight import, but evict a rejected result so a corrected
         // key can be retried rather than failing forever.
         const promise = importAsymmetricPrivateKey(hexToUTF8(hex), ECDH_PARAMS);
+
         promise.catch(() => {
             if (this.privateKeyPromise === promise) {
                 this.privateKeyPromise = undefined;
             }
         });
         this.privateKeyPromise = promise;
+
         return promise;
     }
 
     private getPublicKey(hex: string): Promise<CryptoKey> {
         const cached = this.publicKeyCache.get(hex);
+
         if (cached) {
             return cached;
         }
@@ -90,6 +95,7 @@ export class CryptoService implements ICryptoService {
         }
 
         const promise = importAsymmetricPublicKey(hexToUTF8(hex), ECDH_PARAMS);
+
         // evict a rejected import (`peek` so we don't disturb LRU recency) so a
         // corrected key can be retried rather than failing forever.
         promise.catch(() => {
@@ -99,12 +105,14 @@ export class CryptoService implements ICryptoService {
         });
 
         this.publicKeyCache.set(hex, promise);
+
         return promise;
     }
 
     async seal(data: MessageSealInput, recipientPublicKey: string, info?: MessageSealInput): Promise<string> {
         const privateKey = await this.getPrivateKey();
         const publicKey = await this.getPublicKey(recipientPublicKey);
+
         return sealMessage({
             privateKey,
             publicKey,
@@ -116,6 +124,7 @@ export class CryptoService implements ICryptoService {
     async open(payload: string, senderPublicKey: string, info?: MessageSealInput): Promise<Uint8Array> {
         const privateKey = await this.getPrivateKey();
         const publicKey = await this.getPublicKey(senderPublicKey);
+
         return openMessage({
             privateKey,
             publicKey,

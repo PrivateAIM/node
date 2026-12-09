@@ -37,6 +37,7 @@ export class FakeInboundHubClient implements IHubClient {
         // Hub contract: return pending messages immediately; only a long-poll with an empty
         // mailbox parks until a message arrives (here: until released / stopped).
         const nextBatch = this.pullBatches.shift();
+
         if (nextBatch) {
             return { messages: nextBatch };
         }
@@ -56,6 +57,7 @@ export class FakeInboundHubClient implements IHubClient {
 
     onWakeup = (listener: (recipient: MessageParty) => void): (() => void) => {
         this.wakeupListeners.push(listener);
+
         return () => {
             this.wakeupListeners = this.wakeupListeners.filter((entry) => entry !== listener);
         };
@@ -79,7 +81,9 @@ export class FakeInboundHubClient implements IHubClient {
     /** test helper: resolve any parked long-poll pulls with an empty batch */
     releaseParked(): void {
         const resolvers = this.parkedResolvers;
+
         this.parkedResolvers = [];
+
         for (const resolve of resolvers) {
             resolve({ messages: [] });
         }

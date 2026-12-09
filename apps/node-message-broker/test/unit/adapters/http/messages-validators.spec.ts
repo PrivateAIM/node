@@ -22,6 +22,7 @@ describe('adapters/http/controllers/messages/validators', () => {
         it('accepts node-id recipients and an opaque JSON object message', async () => {
             const message = { hello: 'world', meta: { id: 'm-1' } };
             const result = await run({ recipients: ['node-a', 'node-b'], message });
+
             expect(result).toEqual({ recipients: ['node-a', 'node-b'], message });
         });
 
@@ -37,6 +38,7 @@ describe('adapters/http/controllers/messages/validators', () => {
                 junk: 'x', 
             };
             const result = await run(body);
+
             expect(result).not.toHaveProperty('junk');
         });
 
@@ -53,6 +55,7 @@ describe('adapters/http/controllers/messages/validators', () => {
 
         it('throws a ValidupError (so the error middleware renders a 400)', async () => {
             const error = await run({}).catch((err) => err);
+
             expect(isValidupError(error)).toBe(true);
         });
     });
@@ -62,6 +65,7 @@ describe('adapters/http/controllers/messages/validators', () => {
 
         it('validates message alone and ignores recipients', async () => {
             const result = await validator.run({ message: { ping: true } });
+
             expect(result).toEqual({ message: { ping: true } });
         });
 

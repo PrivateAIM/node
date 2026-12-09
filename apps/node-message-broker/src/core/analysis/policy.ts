@@ -31,6 +31,7 @@ export async function assertClientOwnsAnalysis(
     }
 
     const analysisClientId = await analyses.getClientId(analysisId);
+
     if (!analysisClientId || analysisClientId !== clientId) {
         throw new ForbiddenError('The caller does not belong to this analysis.');
     }

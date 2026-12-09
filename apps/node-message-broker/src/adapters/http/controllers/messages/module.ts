@@ -97,6 +97,7 @@ export class AnalysisMessageController {
         });
 
         event.response.status = 202;
+
         return null;
     }
 
@@ -116,6 +117,7 @@ export class AnalysisMessageController {
         });
 
         event.response.status = 202;
+
         return null;
     }
 
@@ -127,6 +129,7 @@ export class AnalysisMessageController {
         await this.authorize(event, analysisId);
 
         const participants = await this.resolver.resolve(analysisId);
+
         return participants.map((participant) => ({
             nodeId: participant.nodeId,
             nodeType: participant.nodeType,
@@ -141,6 +144,7 @@ export class AnalysisMessageController {
         await this.authorize(event, analysisId);
 
         const self = await this.resolver.resolveSelf(analysisId);
+
         if (!self) {
             throw new EntityNotFoundError('No self participant exists for this analysis.');
         }
@@ -157,13 +161,16 @@ export class AnalysisMessageController {
         @DBody() body: Partial<WebhookSubscriptionPayload>,
     ) {
         const { webhookUrl } = await this.subscriptionValidator.run(body);
+
         await this.delivery.register({ analysisId, webhookUrl });
+
         return { analysisId, webhookUrl };
     }
 
     @DGet('/:id/messages/subscriptions', [ForceLoggedInMiddleware])
     async listSubscriptions(@DPath('id') analysisId: string) {
         const data = await this.delivery.list(analysisId);
+
         return { data, meta: { total: data.length } };
     }
 
@@ -173,7 +180,9 @@ export class AnalysisMessageController {
         @DBody() body: Partial<WebhookSubscriptionPayload>,
     ) {
         const { webhookUrl } = await this.subscriptionValidator.run(body);
+
         await this.delivery.unregister(analysisId, webhookUrl);
+
         return { analysisId, webhookUrl };
     }
 
@@ -189,6 +198,7 @@ export class AnalysisMessageController {
 
         const identity = useRequestIdentity(event);
         const clientId = identity?.type === 'client' ? identity.id : undefined;
+
         await assertClientOwnsAnalysis(this.analyses, analysisId, clientId);
     }
 }

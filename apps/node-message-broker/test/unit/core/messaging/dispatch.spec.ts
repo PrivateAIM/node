@@ -78,6 +78,7 @@ describe('core/messaging/dispatch', () => {
         expect(crypto.sealCalls.every((call) => call.info === 'a1')).toBe(true);
 
         const sends = byRecipientClient(hub.sends);
+
         expect(sends.get('client-b')).toMatchObject({
             recipients: [{ type: 'client', id: 'client-b' }],
             data: 'sealed:pk-b',
@@ -104,7 +105,9 @@ describe('core/messaging/dispatch', () => {
         const ids = await broadcastAnalysisMessage(deps, { analysisId: 'a1', data: 'hi' });
 
         expect(ids).toHaveLength(2);
+
         const recipientClientIds = hub.sends.flatMap((send) => send.recipients.map((recipient) => recipient.id));
+
         expect(recipientClientIds.sort()).toEqual(['client-b', 'client-c']);
     });
 

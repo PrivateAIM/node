@@ -26,9 +26,11 @@ export async function dispatchAnalysisMessage(
 
     const recipients = input.recipientNodeIds.map((nodeId) => {
         const participant = byNodeId.get(nodeId);
+
         if (!participant) {
             throw new BadRequestError(`'${nodeId}' is not a participant of this analysis.`);
         }
+
         return participant;
     });
 
@@ -46,6 +48,7 @@ export async function broadcastAnalysisMessage(
     ]);
 
     const recipients = participants.filter((participant) => !self || participant.nodeId !== self.nodeId);
+
     return sendSealed(deps, input.analysisId, recipients, input.data);
 }
 
@@ -61,6 +64,7 @@ async function sendSealed(
         // relabel by the untrusted Hub (or a replay) fails to decrypt instead of being
         // delivered to the wrong analysis's webhooks.
         const sealed = await deps.crypto.seal(data, recipient.publicKey, analysisId);
+
         return deps.hub.send({
             recipients: [{ type: MessagePartyKind.CLIENT, id: recipient.clientId }],
             data: sealed,

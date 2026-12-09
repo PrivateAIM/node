@@ -40,6 +40,7 @@ export class FakeInboundCryptoService implements ICryptoService {
         }
 
         const plaintext = this.plaintextByPayload.get(payload) ?? payload;
+
         return new TextEncoder().encode(plaintext);
     };
 }

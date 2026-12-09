@@ -7,7 +7,7 @@
 
 import type { BaseServerConfig } from '@privateaim/server-kit';
 
-export interface Config extends BaseServerConfig {
+export type Config = BaseServerConfig & {
     /** Node-local Authup identity provider URL (verifies inbound container JWTs). */
     authupURL: string;
 
@@ -19,4 +19,4 @@ export interface Config extends BaseServerConfig {
 
     /** Operator-held node private key (hex-encoded PEM/SPKI) for node-to-node E2E crypto. */
     nodePrivateKey?: string;
-}
+};

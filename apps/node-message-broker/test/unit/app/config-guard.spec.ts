@@ -26,6 +26,7 @@ describe('app/config/assertProductionConfig', () => {
         const error = (() => {
             try {
                 assertProductionConfig({ env: EnvironmentName.PRODUCTION }, { AUTHUP_URL: 'https://authup.example' });
+
                 return undefined;
             } catch (err) {
                 return err as Error;

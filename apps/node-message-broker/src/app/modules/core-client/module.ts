@@ -49,6 +49,7 @@ export class CoreClientModule implements IModule {
             baseURL: config.authupURL,
             tokenCreator,
         });
+
         authHook.attach(client);
         this.authHook = authHook;
 
@@ -59,6 +60,7 @@ export class CoreClientModule implements IModule {
                     filter: { analysis_id: analysisId },
                     include: ['node'],
                 });
+
                 // `node` is typed non-null, but server-core may omit the relation
                 // (include not honored / incomplete data); drop those so the
                 // resolver never dereferences an undefined node.
@@ -73,6 +75,7 @@ export class CoreClientModule implements IModule {
             selfClientId: config.clientId,
             logger,
         });
+
         container.register(CoreClientInjectionKey.ParticipantResolver, { useValue: resolver });
 
         // resolves the Authup client owning an analysis (server-core), used by the
@@ -80,19 +83,23 @@ export class CoreClientModule implements IModule {
         const analysisClientLookup: IAnalysisClientLookup = {
             getClientId: async (analysisId) => {
                 const analysis = await client.analysis.getOne(analysisId);
+
                 return analysis.client_id;
             },
         };
+
         container.register(CoreClientInjectionKey.AnalysisClientLookup, { useValue: analysisClientLookup });
     }
 
     async teardown(): Promise<void> {
         // The auth hook owns a token-refresh timer; drop it so it can't fire (and
         // hit Authup) after shutdown.
-        if (this.authHook) {
-            this.authHook.disable();
-            this.authHook.clearTimer();
-            this.authHook = undefined;
+        if (!this.authHook) {
+            return;
         }
+
+        this.authHook.disable();
+        this.authHook.clearTimer();
+        this.authHook = undefined;
     }
 }

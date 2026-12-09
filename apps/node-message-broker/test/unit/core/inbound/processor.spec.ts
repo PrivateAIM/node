@@ -116,6 +116,7 @@ describe('core/inbound/processor', () => {
             hub,
             processor,
         } = setup();
+
         crypto.undecryptable.add('cipher-bad');
         crypto.plaintextByPayload.set('cipher-2', JSON.stringify({ ok: true }));
 
@@ -156,6 +157,7 @@ describe('core/inbound/processor', () => {
             hub,
             processor,
         } = setup();
+
         delivery.failAnalyses.add('a1'); // webhook outage — transient
 
         // attempts 1 and 2 (< maxAttempts=3): left unacked for redelivery
@@ -175,12 +177,14 @@ describe('core/inbound/processor', () => {
             delivery,
             processor,
         } = setup();
+
         delivery.failAnalyses.add('a1');
 
         await processor.processBatch([inboundMessage()]); // attempt 1, unacked
         await processor.processBatch([inboundMessage()]); // attempt 2, unacked
 
         delivery.failAnalyses.delete('a1'); // outage recovers
+
         const acked = await processor.processBatch([inboundMessage()]);
 
         // delivered on recovery, dropped nothing, and the counter is cleared for the id
@@ -223,6 +227,7 @@ describe('core/inbound/processor', () => {
             delivery,
             processor,
         } = setup();
+
         hub.pullBatches.push([inboundMessage()]);
 
         // no emitWakeup — the fallback loop's pull({ wait }) must catch the pending message

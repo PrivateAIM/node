@@ -49,6 +49,7 @@ export class ParticipantResolver implements IParticipantResolver {
         this.logger = ctx.logger;
 
         const ttl = ctx.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS;
+
         if (ttl > 0) {
             this.cache = new LRUCache<string, Promise<AnalysisParticipant[]>>({
                 max: Math.max(1, Math.floor(ctx.cacheMax ?? DEFAULT_CACHE_MAX)),
@@ -59,6 +60,7 @@ export class ParticipantResolver implements IParticipantResolver {
 
     resolve(analysisId: string): Promise<AnalysisParticipant[]> {
         const cached = this.cache?.get(analysisId);
+
         if (cached) {
             return cached;
         }
@@ -66,6 +68,7 @@ export class ParticipantResolver implements IParticipantResolver {
         const promise = this.fetch(analysisId);
 
         const { cache } = this;
+
         if (cache) {
             // evict a rejected fetch so a transient failure isn't cached for the TTL
             promise.catch(() => {
@@ -81,6 +84,7 @@ export class ParticipantResolver implements IParticipantResolver {
 
     async resolveSelf(analysisId: string): Promise<AnalysisParticipant | undefined> {
         const participants = await this.resolve(analysisId);
+
         return participants.find((participant) => participant.clientId === this.selfClientId);
     }
 
@@ -88,11 +92,13 @@ export class ParticipantResolver implements IParticipantResolver {
         const nodes = await this.provider.list(analysisId);
 
         const participants: AnalysisParticipant[] = [];
+
         for (const node of nodes) {
             if (!node.client_id || !node.public_key) {
                 this.logger?.warn(
                     `Analysis ${analysisId}: skipping participant ${node.id} with a missing client id or public key`,
                 );
+
                 continue;
             }
 

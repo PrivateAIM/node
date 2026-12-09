@@ -30,7 +30,9 @@ describe('adapters/authz/http-permission-provider', () => {
 
     it('returns null (deny) when the gateway denies', async () => {
         const gateway = new FakePermissionCheckGateway();
+
         gateway.result = false;
+
         const provider = new HttpPermissionProvider(gateway, IDENTITY);
 
         const binding = await provider.findOne({ name: 'analysis_self_message_broker_use' });
@@ -40,7 +42,9 @@ describe('adapters/authz/http-permission-provider', () => {
 
     it('propagates a gateway failure rather than denying', async () => {
         const gateway = new FakePermissionCheckGateway();
+
         gateway.error = new Error('hub unreachable');
+
         const provider = new HttpPermissionProvider(gateway, IDENTITY);
 
         await expect(provider.findOne({ name: 'analysis_self_message_broker_use' })).rejects.toThrow(/hub unreachable/);
