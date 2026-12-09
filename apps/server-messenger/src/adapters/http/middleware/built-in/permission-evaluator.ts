@@ -6,6 +6,7 @@
  */
 
 import { PermissionEvaluator } from '@authup/access';
+import { UnauthorizedError } from '@privateaim/errors';
 import type { AuthorizationMiddlewarePermissionEvaluatorFactory } from '@privateaim/server-http-kit';
 import type { CallerIdentity, IPermissionCheckGateway } from '../../../../core/authz/index.ts';
 import { HttpPermissionProvider } from '../../../authz/index.ts';
@@ -19,6 +20,11 @@ export function createPermissionEvaluatorFactory(
     gateway: IPermissionCheckGateway,
 ): AuthorizationMiddlewarePermissionEvaluatorFactory {
     return (data) => {
+        // fail closed: without a subject and its kind there is no caller to ask about
+        if (!data.sub || !data.sub_kind) {
+            throw new UnauthorizedError('The token carries no subject.');
+        }
+
         const caller: CallerIdentity = {
             id: data.sub,
             type: data.sub_kind,

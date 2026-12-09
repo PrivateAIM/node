@@ -25,10 +25,10 @@ type TokenVerifier = AuthorizationMiddlewareRegistrationOptions['tokenVerifier']
  * A verifier answering a token whose introspection data carries the capability among its
  * grants: the evaluator must ignore them and ask the gateway.
  */
-function createVerifier(subKind: 'client' | 'user'): TokenVerifier {
+function createVerifier(subKind: 'client' | 'user', subject: string | null = 'subject-1'): TokenVerifier {
     return {
         verify: async () => ({
-            sub: 'subject-1',
+            sub: subject ?? undefined,
             sub_kind: subKind,
             realm_id: 'realm-1',
             realm_name: 'master',
@@ -55,14 +55,14 @@ function createUnreadableCatalogClient() {
     return { client, state };
 }
 
-function createApp(subKind: 'client' | 'user' = 'client') {
+function createApp(subKind: 'client' | 'user' = 'client', subject: string | null = 'subject-1') {
     const gateway = new FakePermissionCheckGateway();
     const { client, state } = createUnreadableCatalogClient();
     const app = new App();
 
     mountAuthorizationMiddleware(app, {
         authupClient: client,
-        tokenVerifier: createVerifier(subKind),
+        tokenVerifier: createVerifier(subKind, subject),
         permissionEvaluator: createPermissionEvaluatorFactory(gateway),
     });
 
@@ -177,5 +177,14 @@ describe('adapters/http/middleware/built-in/permission-evaluator', () => {
 
         expect(denied.status).toBe(403);
         expect(gateway.calls).toHaveLength(2);
+    });
+
+    it('refuses token data without a subject and asks the gateway nothing', async () => {
+        const { app, gateway } = createApp('client', null);
+
+        const response = await request(app);
+
+        expect(response.status).toBe(401);
+        expect(gateway.calls).toHaveLength(0);
     });
 });
