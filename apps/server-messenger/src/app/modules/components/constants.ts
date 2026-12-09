@@ -6,12 +6,6 @@
  */
 
 import { TypedToken } from 'eldin';
-import type { ICryptoService } from '../../../core/crypto/index.ts';
-import type { IDeliveryService } from '../../../core/delivery/index.ts';
-import type { IHubClient } from '../../../core/hub/index.ts';
+import type { ComponentsModule } from './module.ts';
 
-export const ComponentsInjectionKey = {
-    Delivery: new TypedToken<IDeliveryService>('DeliveryService'),
-    HubClient: new TypedToken<IHubClient>('HubClient'),
-    Crypto: new TypedToken<ICryptoService>('CryptoService'),
-};
+export const ComponentsInjectionKey = new TypedToken<ComponentsModule>('Components');

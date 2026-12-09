@@ -17,9 +17,11 @@ export function createApplication(): Application {
                 new LoggerConsoleTransport(),
             ],
         })
-        .withComponents()
+        .withHub()
+        .withCrypto()
+        .withDelivery()
         .withCoreClient()
-        .withInbound()
+        .withComponents()
         .withAuthupHook()
         .withAuthupClient()
         .withHTTP();

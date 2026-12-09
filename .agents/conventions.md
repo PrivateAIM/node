@@ -57,7 +57,7 @@ Output: ESM (`dist/**/*.mjs`) preserving source structure + `.d.ts`. CLI entry a
 - ES2022, Module ESNext, ModuleResolution bundler, ESM-only (`"type": "module"`).
 - Decorators enabled (`experimentalDecorators`, `emitDecoratorMetadata`) for routup controllers.
 - **Every `interface` carries the `I` prefix; `type` aliases never do**: `IHubClient`, `ICryptoService`, `IDeliveryService`, `IParticipantResolver`.
-- **`interface` is for behavior contracts**: a class implements it, or a factory returns it. Data shapes (records, options, payloads) are `type` aliases: `WebhookSubscription`, `AnalysisParticipant`, `OutboundAnalysisMessage`, `InboundProcessorOptions`.
+- **`interface` is for behavior contracts**: a class implements it, or a factory returns it. Data shapes (records, options, payloads) are `type` aliases: `WebhookSubscription`, `AnalysisParticipant`, `OutboundAnalysisMessage`, `InboundBatchOptions`.
 - **Every file under `apps/*/src` and `apps/*/test` starts with this header** (build/config files such as `tsdown.config.ts` and `eslint.config.js` are exempt):
 
   ```ts

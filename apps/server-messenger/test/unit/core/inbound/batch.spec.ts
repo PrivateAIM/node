@@ -5,55 +5,22 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { Message } from '@privateaim/messenger-kit';
-import { 
-    describe, 
-    expect, 
-    it, 
-    vi, 
+import {
+    describe,
+    expect,
+    it,
 } from 'vitest';
-import type { AnalysisParticipant } from '../../../../src/core/analysis/index.ts';
-import { InboundDeliveryProcessor } from '../../../../src/core/inbound/index.ts';
+import { InboundBatchProcessor } from '../../../../src/core/inbound/index.ts';
 import { FakeParticipantResolver } from '../messaging/fake-participant-resolver.ts';
 import { FakeInboundCryptoService } from './fake-crypto-service.ts';
 import { FakeDeliveryService } from './fake-delivery-service.ts';
 import { FakeInboundHubClient } from './fake-hub.ts';
-
-const SELF: AnalysisParticipant = {
-    nodeId: 'node-self',
-    nodeType: 'default',
-    clientId: 'client-self',
-    publicKey: 'pk-self',
-};
-const SENDER: AnalysisParticipant = {
-    nodeId: 'node-b',
-    nodeType: 'default',
-    clientId: 'client-b',
-    publicKey: 'pk-b',
-};
-
-/** The decrypted message object delivered to the webhook — the SDK's own envelope rides in `meta`. */
-const MESSAGE_BODY = {
-    greeting: 'hi',
-    meta: {
-        id: 'm-1',
-        sender: 'node-b',
-    },
-};
-
-function inboundMessage(overrides: Partial<Message> = {}): Message {
-    return {
-        id: 'msg-1',
-        senderType: 'client',
-        senderId: 'client-b',
-        recipientType: 'client',
-        recipientId: 'client-self',
-        data: 'cipher-1',
-        metadata: { analysisId: 'a1' },
-        createdAt: '2026-01-01T00:00:00.000Z',
-        ...overrides,
-    };
-}
+import {
+    MESSAGE_BODY,
+    SELF,
+    SENDER,
+    inboundMessage,
+} from './fixtures.ts';
 
 function setup() {
     const hub = new FakeInboundHubClient();
@@ -64,18 +31,14 @@ function setup() {
     resolver.participantsByAnalysis.set('a1', [SELF, SENDER]);
     crypto.plaintextByPayload.set('cipher-1', JSON.stringify(MESSAGE_BODY));
 
-    const processor = new InboundDeliveryProcessor(
+    const processor = new InboundBatchProcessor(
         {
             hub,
             crypto,
             resolver,
             delivery,
         },
-        {
-            waitMs: 50,
-            errorBackoffMs: 5,
-            maxAttempts: 3,
-        },
+        { maxAttempts: 3 },
     );
 
     return {
@@ -87,7 +50,7 @@ function setup() {
     };
 }
 
-describe('core/inbound/processor', () => {
+describe('core/inbound/batch', () => {
     it('resolves the sender key, decrypts, delivers, and acks a message', async () => {
         const {
             crypto,
@@ -195,70 +158,5 @@ describe('core/inbound/processor', () => {
         delivery.failAnalyses.add('a1');
         expect(await processor.processBatch([inboundMessage()])).toEqual([]);
         expect(processor.droppedCount).toBe(0);
-    });
-
-    it('drains the backlog on a wakeup, then unsubscribes on stop', async () => {
-        const {
-            hub,
-            delivery,
-            processor,
-        } = setup();
-
-        // start with an empty mailbox so the fallback loop parks; the wakeup-triggered drain
-        // is what picks up the message seeded afterwards.
-        processor.start();
-        expect(hub.wakeupListenerCount).toBe(1);
-
-        hub.pullBatches.push([inboundMessage()]);
-        hub.emitWakeup({ type: 'client', id: 'client-self' });
-        await processor.whenIdle();
-
-        expect(delivery.delivered).toEqual([{ analysisId: 'a1', message: MESSAGE_BODY }]);
-        expect(hub.acked).toEqual([['msg-1']]);
-
-        await processor.stop();
-        expect(hub.wakeupListenerCount).toBe(0);
-    });
-
-    it('delivers and acks a backlog via the long-poll fallback, without any wakeup', async () => {
-        const {
-            hub,
-            delivery,
-            processor,
-        } = setup();
-
-        hub.pullBatches.push([inboundMessage()]);
-
-        // no emitWakeup — the fallback loop's pull({ wait }) must catch the pending message
-        processor.start();
-
-        await vi.waitFor(() => {
-            expect(delivery.delivered).toEqual([{ analysisId: 'a1', message: MESSAGE_BODY }]);
-        });
-        expect(hub.acked).toEqual([['msg-1']]);
-
-        await processor.stop();
-    });
-
-    it('aborts the parked long-poll pull on stop', async () => {
-        const { hub, processor } = setup();
-
-        processor.start();
-
-        // the fallback loop parks on pull({ wait }) against the empty mailbox
-        await vi.waitFor(() => {
-            expect(hub.pullSignals).toHaveLength(1);
-        });
-
-        const [signal] = hub.pullSignals;
-
-        expect(signal?.aborted).toBe(false);
-
-        // the fake never releases the parked pull on its own: stop() only settles
-        // because it aborts the request through the forwarded signal
-        await processor.stop();
-
-        expect(signal?.aborted).toBe(true);
-        expect(hub.pullSignals).toHaveLength(1);
     });
 });

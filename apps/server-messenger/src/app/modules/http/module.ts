@@ -36,11 +36,11 @@ import { HTTPInjectionKey } from './constants.ts';
 export class HTTPModule implements IModule {
     readonly name = 'http';
 
-    // `components` + `coreClient` register the ports the controllers resolve (delivery,
-    // crypto, hub, participant resolver, analysis lookup). `authupClient` is optional so
+    // `hub`, `crypto`, `delivery` + `coreClient` register the ports the controllers resolve
+    // (hub, crypto, delivery, participant resolver, analysis lookup). `authupClient` is optional so
     // partial builds (e.g. tests) still work; when present it must set up before HTTP so
     // the authorization middleware + permission evaluator run.
-    readonly dependencies: (string | ModuleDependency)[] = ['config', 'components', 'coreClient', { name: 'authupClient', optional: true }];
+    readonly dependencies: (string | ModuleDependency)[] = ['config', 'hub', 'crypto', 'delivery', 'coreClient', { name: 'authupClient', optional: true }];
 
     private instance: HTTPServer | undefined;
 
