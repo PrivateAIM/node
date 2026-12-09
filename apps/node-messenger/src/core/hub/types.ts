@@ -14,23 +14,10 @@ import type {
     SendMessageRequest,
 } from '@privateaim/messenger-kit';
 
-/**
- * The slice of the `@privateaim/messenger-http-kit` message API the messenger relies
- * on. Declared structurally so the Hub adapter can be tested with a fake instead
- * of a live HTTP client.
- */
-export interface IMessengerMessageApi {
-    send(data: SendMessageRequest): Promise<string[]>;
-
-    pull(query?: MessagePullQuery): Promise<MessagePullResponse>;
-
-    ack(data: MessageAckRequest): Promise<void>;
-}
-
-/** The shape of the `@privateaim/messenger-http-kit` `Client` the messenger depends on. */
-export interface IMessengerClient {
-    message: IMessengerMessageApi;
-}
+/** Per-call options of {@link IHubClient.pull}: `signal` aborts the (long-poll) request. */
+export type HubPullOptions = {
+    signal?: AbortSignal
+};
 
 /**
  * Payload-free wakeup channel. The Hub emits a `messagePending` signal — carrying
@@ -62,8 +49,11 @@ export interface IHubClient {
     /** Persist one row per recipient in the Hub mailbox; resolves with their ids. */
     send(input: SendMessageRequest): Promise<string[]>;
 
-    /** Pull this node's pending messages (oldest first); `wait` long-polls. */
-    pull(query?: MessagePullQuery): Promise<MessagePullResponse>;
+    /**
+     * Pull this node's pending messages (oldest first); `wait` long-polls.
+     * Aborting `options.signal` rejects the pending request.
+     */
+    pull(query?: MessagePullQuery, options?: HubPullOptions): Promise<MessagePullResponse>;
 
     /** Acknowledge messages by id — the Hub deletes them for this node. */
     ack(input: MessageAckRequest): Promise<void>;

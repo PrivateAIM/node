@@ -218,7 +218,6 @@ describe('core/inbound/processor', () => {
 
         await processor.stop();
         expect(hub.wakeupListenerCount).toBe(0);
-        hub.releaseParked();
     });
 
     it('delivers and acks a backlog via the long-poll fallback, without any wakeup', async () => {
@@ -239,6 +238,27 @@ describe('core/inbound/processor', () => {
         expect(hub.acked).toEqual([['msg-1']]);
 
         await processor.stop();
-        hub.releaseParked();
+    });
+
+    it('aborts the parked long-poll pull on stop', async () => {
+        const { hub, processor } = setup();
+
+        processor.start();
+
+        // the fallback loop parks on pull({ wait }) against the empty mailbox
+        await vi.waitFor(() => {
+            expect(hub.pullSignals).toHaveLength(1);
+        });
+
+        const [signal] = hub.pullSignals;
+
+        expect(signal?.aborted).toBe(false);
+
+        // the fake never releases the parked pull on its own: stop() only settles
+        // because it aborts the request through the forwarded signal
+        await processor.stop();
+
+        expect(signal?.aborted).toBe(true);
+        expect(hub.pullSignals).toHaveLength(1);
     });
 });
