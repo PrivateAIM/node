@@ -13,6 +13,8 @@ describe('app/config', () => {
         const config = await normalizeConfig({});
 
         expect(config.port).toBe(3000);
+        expect(config.trustProxy).toBe(true);
+        expect(config.shutdownDelay).toBe(0);
         expect(config.realm).toBe('master');
         expect(config.authupURL).toBeDefined();
         expect(config.hubURL).toBeDefined();

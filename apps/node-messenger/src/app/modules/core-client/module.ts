@@ -9,6 +9,7 @@ import type { IContainer } from 'eldin';
 import type { IModule } from 'orkos';
 import { Client } from '@privateaim/core-http-kit';
 import {
+    HTTPClientTimeout,
     LoggerInjectionKey,
     createAuthupClientAuthenticationHook,
     createAuthupClientTokenCreator,
@@ -44,7 +45,8 @@ export class CoreClientModule implements IModule {
             realm: config.realm,
         });
 
-        const client = new Client({ baseURL: config.coreURL });
+        // a hung server-core must not stall sends, participant resolution or the analysis lookup
+        const client = new Client({ baseURL: config.coreURL, timeout: HTTPClientTimeout.SERVICE });
         const authHook = createAuthupClientAuthenticationHook({
             baseURL: config.authupURL,
             tokenCreator,

@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { createHealthShutdownHook, startApplication } from '@privateaim/server-kit';
 import { defineCommand } from 'citty';
 import { createApplication } from '../../app/index.ts';
 
@@ -14,7 +15,9 @@ export function defineCLIStartCommand() {
         async setup() {
             const app = createApplication();
 
-            await app.setup();
+            // On SIGINT/SIGTERM: GET /readyz answers 503, the listener keeps serving for
+            // SHUTDOWN_DELAY seconds, then every module tears down (bounded to 30 s).
+            await startApplication(app, { onSignal: createHealthShutdownHook(app.container) });
         },
     });
 }

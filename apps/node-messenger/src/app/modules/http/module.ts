@@ -11,14 +11,18 @@ import { App, defineCoreHandler, serve } from 'routup';
 import {
     AuthupClientInjectionKey,
     EnvironmentName,
+    Health,
+    HealthInjectionKey,
     LoggerInjectionKey,
     RedisClientInjectionKey,
+    createHealthLogObserver,
 } from '@privateaim/server-kit';
 import {
     createAuthupTokenCache,
     createAuthupTokenVerifier,
     mountDecoratorsMiddleware,
     mountErrorMiddleware,
+    mountHealthRoutes,
     mountMiddlewares,
 } from '@privateaim/server-http-kit';
 import { AuthupPermissionGateway } from '../../../adapters/authz/index.ts';
@@ -45,12 +49,29 @@ export class HTTPModule implements IModule {
         const config = container.resolve(ConfigInjectionKey);
         const logger = container.resolve(LoggerInjectionKey);
 
-        const app = new App();
+        // the client address (rate-limit key) is derived from X-Forwarded-For under TRUST_PROXY
+        const app = new App({ options: { trustProxy: config.trustProxy } });
 
         const isTestEnvironment = config.env === EnvironmentName.TEST;
 
-        // liveness — registered before the auth middlewares so it stays unauthenticated
-        app.get('/healthz', defineCoreHandler(() => ({ timestamp: Date.now() })));
+        // GET /livez + GET /readyz, mounted before every middleware so probes stay
+        // unauthenticated and unthrottled. Both fail until the CLI marks the application
+        // started; readiness also fails from the stop signal on (see the start command).
+        const health = new Health({ onReadinessChange: createHealthLogObserver(logger) });
+
+        container.register(HealthInjectionKey, { useValue: health });
+        mountHealthRoutes(app, health);
+
+        // `/healthz` is kept as an alias of the liveness probe for existing deployments
+        // (same answer as `GET /livez`).
+        app.get('/healthz', defineCoreHandler(async (event) => {
+            const report = await health.checkLiveness();
+
+            event.response.status = report.healthy ? 200 : 503;
+            event.response.headers.set('cache-control', 'no-store');
+
+            return report;
+        }));
 
         const controllers = createControllers(container);
 
@@ -72,7 +93,9 @@ export class HTTPModule implements IModule {
             basic: true,
             cors: true,
             prometheus: !isTestEnvironment,
-            rateLimit: !isTestEnvironment,
+            // with a trustProxy that cannot be forged (false, a hop count or an allowlist)
+            // this also caps failed authentications per address before introspection
+            rateLimit: isTestEnvironment ? false : { trustProxy: config.trustProxy },
             authorization: {
                 authupClient: authupResult.success ? authupResult.data : undefined,
                 redisClient: redisResult.success ? redisResult.data : undefined,
@@ -121,6 +144,17 @@ export class HTTPModule implements IModule {
         container.register(HTTPInjectionKey.Server, { useValue: server });
     }
 
+    /**
+     * Every module finished its setup: the health probes may pass from now on.
+     */
+    async onReady(container: IContainer): Promise<void> {
+        const health = container.tryResolve(HealthInjectionKey);
+
+        if (health.success) {
+            health.data.markStarted();
+        }
+    }
+
     async teardown(container: IContainer): Promise<void> {
         this.disposeTokenCache?.();
         this.disposeTokenCache = undefined;
@@ -130,6 +164,7 @@ export class HTTPModule implements IModule {
         }
 
         container.unregister(HTTPInjectionKey.Server);
+        container.unregister(HealthInjectionKey);
 
         await this.instance.close();
         this.instance = undefined;

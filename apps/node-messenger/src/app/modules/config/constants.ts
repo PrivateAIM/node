@@ -14,6 +14,11 @@ export const ConfigInjectionKey = BaseConfigInjectionKey as unknown as TypedToke
 export const ConfigDefaults = {
     PORT: 3000,
 
+    // every X-Forwarded-For hop is trusted; the failed-authentication limiter stays off
+    // until TRUST_PROXY names a hop count or an allowlist
+    TRUST_PROXY: true,
+    SHUTDOWN_DELAY: 0,
+
     REALM: 'master',
 
     CLIENT_ID: 'system',
@@ -27,6 +32,8 @@ export const ConfigDefaults = {
 export enum EnvironmentInputKey {
     ENV = 'NODE_ENV',
     PORT = 'PORT',
+    TRUST_PROXY = 'TRUST_PROXY',
+    SHUTDOWN_DELAY = 'SHUTDOWN_DELAY',
 
     CLIENT_ID = 'CLIENT_ID',
     CLIENT_SECRET = 'CLIENT_SECRET',
