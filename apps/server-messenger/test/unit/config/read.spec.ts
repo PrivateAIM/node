@@ -50,6 +50,17 @@ describe('app/config/read', () => {
         await expect(readConfig(source({ SHUTDOWN_DELAY: '5s' }))).rejects.toThrow(/SHUTDOWN_DELAY/);
     });
 
+    it('refuses a blank SHUTDOWN_DELAY', async () => {
+        await expect(readConfig(source({ SHUTDOWN_DELAY: '' }))).rejects.toThrow(/SHUTDOWN_DELAY/);
+    });
+
+    it.each(['NODE_ENV', 'REALM', 'CLIENT_ID', 'CLIENT_SECRET', 'AUTHUP_URL', 'HUB_URL', 'CORE_URL', 'NODE_PRIVATE_KEY'])(
+        'refuses a blank %s instead of falling back',
+        async (name) => {
+            await expect(readConfig(source({ [name]: '' }))).rejects.toThrow(new RegExp(name));
+        },
+    );
+
     it('reads SHUTDOWN_DELAY as seconds', async () => {
         expect((await readConfig(source({ SHUTDOWN_DELAY: '15' }))).shutdownDelay).toBe(15);
     });

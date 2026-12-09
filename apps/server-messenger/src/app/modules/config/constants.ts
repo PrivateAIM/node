@@ -5,11 +5,11 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { defineSchema, readEnvString } from '@authup/server-config-kit';
+import { defineSchema } from '@authup/server-config-kit';
 import type { TypedToken } from 'eldin';
 import { ConfigInjectionKey as BaseConfigInjectionKey, EnvironmentName, canonicalizeTrustProxy } from '@privateaim/server-kit';
 import { z } from 'zod';
-import { readEnvIntStrict } from './reader.ts';
+import { readEnvIntStrict, readEnvStringStrict } from './reader.ts';
 import type { Config, ConfigSchemaData } from './types.ts';
 
 export const ConfigInjectionKey = BaseConfigInjectionKey as unknown as TypedToken<Config>;
@@ -20,7 +20,7 @@ export const CONFIG_SCHEMA = defineSchema<ConfigSchemaData, 'nodePrivateKey'>({
         default: EnvironmentName.DEVELOPMENT,
         description: 'Runtime environment.',
         env: 'NODE_ENV',
-        readEnv: readEnvString,
+        readEnv: readEnvStringStrict,
     },
     port: {
         type: z.number().int().nonnegative().max(65535),
@@ -53,48 +53,48 @@ export const CONFIG_SCHEMA = defineSchema<ConfigSchemaData, 'nodePrivateKey'>({
         default: 'master',
         description: 'Authup realm of the node client.',
         env: 'REALM',
-        readEnv: readEnvString,
+        readEnv: readEnvStringStrict,
     },
     clientId: {
         type: z.string().min(1),
         default: 'system',
         description: 'Authup node client id.',
         env: 'CLIENT_ID',
-        readEnv: readEnvString,
+        readEnv: readEnvStringStrict,
     },
     clientSecret: {
         type: z.string().min(1),
         default: 'start123',
         description: 'Authup node client secret.',
         env: 'CLIENT_SECRET',
-        readEnv: readEnvString,
+        readEnv: readEnvStringStrict,
     },
     authupURL: {
         type: z.url(),
         default: 'http://127.0.0.1:3010/',
         description: 'Node-local Authup identity provider URL.',
         env: 'AUTHUP_URL',
-        readEnv: readEnvString,
+        readEnv: readEnvStringStrict,
     },
     hubURL: {
         type: z.url(),
         default: 'http://127.0.0.1:3000/',
         description: 'Hub messenger base URL.',
         env: 'HUB_URL',
-        readEnv: readEnvString,
+        readEnv: readEnvStringStrict,
     },
     coreURL: {
         type: z.url(),
         default: 'http://127.0.0.1:3001/',
         description: 'server-core base URL.',
         env: 'CORE_URL',
-        readEnv: readEnvString,
+        readEnv: readEnvStringStrict,
     },
     nodePrivateKey: {
         type: z.string().min(1),
         description: 'PEM/SPKI (hex-encoded) private key for node-to-node E2E crypto; operator-held.',
         env: 'NODE_PRIVATE_KEY',
-        readEnv: readEnvString,
+        readEnv: readEnvStringStrict,
         resolve: ({ value }) => value as string | undefined,
     },
 });

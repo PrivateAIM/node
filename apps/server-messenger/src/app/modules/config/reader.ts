@@ -6,17 +6,32 @@
  */
 
 import type { SchemaEnvReader } from '@authup/server-config-kit';
-import { readEnvInt } from '@authup/server-config-kit';
+import { readEnvInt, readEnvString } from '@authup/server-config-kit';
+
+function assertNotBlank(raw: string, name: string): void {
+    if (raw.trim() === '') {
+        throw new Error(`The environment variable ${name} is set but blank.`);
+    }
+}
+
+// Upstream: authup/authup#TBD (server-config-kit: reject a set but blank value)
+// The kit readers skip a blank value; a set but blank variable is a misconfiguration
+// and must fail startup naming the variable, not fall back to the default.
 
 /**
- * Like `readEnvInt`, but a set and blank value fails startup naming the variable
- * instead of being skipped (a blank PORT is a misconfiguration, not an unset one).
+ * Like `readEnvInt`, but a set and blank value throws naming the variable.
  */
-// Upstream: authup/authup#TBD (server-config-kit: reject a set but blank value)
 export const readEnvIntStrict: SchemaEnvReader = (raw, name) => {
-    if (raw.trim() === '') {
-        throw new Error(`The environment variable ${name} must be an integer, got a blank value.`);
-    }
+    assertNotBlank(raw, name);
 
     return readEnvInt(raw, name);
+};
+
+/**
+ * Like `readEnvString`, but a set and blank value throws naming the variable.
+ */
+export const readEnvStringStrict: SchemaEnvReader = (raw, name) => {
+    assertNotBlank(raw, name);
+
+    return readEnvString(raw, name);
 };
