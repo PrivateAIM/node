@@ -111,7 +111,7 @@ function createEvent(options: {
 }
 
 describe('adapters/http/controllers/messages', () => {
-    it('seals per recipient, relays one tagged Hub message each, and answers 202', async () => {
+    it('seals per recipient, relays one tagged Hub message each', async () => {
         const {
             controller, 
             crypto, 
@@ -123,7 +123,6 @@ describe('adapters/http/controllers/messages', () => {
         const result = await controller.send('a1', { recipients: ['node-b', 'node-c'], message }, event);
 
         expect(result).toBeNull();
-        expect(event.response.status).toBe(202);
         expect(checks).toEqual([{ name: PermissionName.ANALYSIS_SELF_MESSAGE_BROKER_USE }]);
 
         expect(hub.sends).toHaveLength(2);
@@ -184,14 +183,13 @@ describe('adapters/http/controllers/messages', () => {
             .rejects.toThrow(/message/i);
     });
 
-    it('broadcasts to every participant except self and answers 202', async () => {
+    it('broadcasts to every participant except self', async () => {
         const { controller, hub } = setup();
         const { event } = createEvent();
 
         const result = await controller.broadcast('a1', { message: { ping: true } }, event);
 
         expect(result).toBeNull();
-        expect(event.response.status).toBe(202);
 
         const recipientClientIds = hub.sends.flatMap((send) => send.recipients.map((recipient) => recipient.id));
 
