@@ -39,7 +39,7 @@ Husky runs on every commit: **lint-staged** (ESLint --fix on `*.{js,ts}`) and
 Built with **tsdown** (JS) + **tsc** (type declarations):
 
 ```bash
-npm run build:js      # tsdown (bundle: false, preserves directory structure)
+npm run build:js      # tsdown (unbundle: true, preserves directory structure)
 npm run build:types   # tsc --emitDeclarationOnly -p tsconfig.build.json
 npm run build         # rimraf dist/ + both
 ```
