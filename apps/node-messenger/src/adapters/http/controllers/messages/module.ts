@@ -10,7 +10,7 @@ import { PermissionName } from '@privateaim/kit';
 import {
     ForceLoggedInMiddleware,
     useRequestIdentity,
-    useRequestPermissionChecker,
+    useRequestPermissionEvaluator,
 } from '@privateaim/server-http-kit';
 import {
     DBody,
@@ -188,13 +188,13 @@ export class AnalysisMessageController {
 
     /**
      * Authorize an analysis-scoped request: assert the caller holds
-     * `ANALYSIS_SELF_MESSAGE_BROKER_USE` (capability, via the request permission checker)
+     * `ANALYSIS_SELF_MESSAGE_BROKER_USE` (capability, via the request permission evaluator)
      * and that the caller's client owns `analysisId` (node-side analysis scope). Either
      * check failing throws and aborts the request.
      */
     protected async authorize(event: IAppEvent, analysisId: string): Promise<void> {
-        await useRequestPermissionChecker(event)
-            .check({ name: PermissionName.ANALYSIS_SELF_MESSAGE_BROKER_USE });
+        await useRequestPermissionEvaluator(event)
+            .evaluate({ name: PermissionName.ANALYSIS_SELF_MESSAGE_BROKER_USE });
 
         const identity = useRequestIdentity(event);
         const clientId = identity?.type === 'client' ? identity.id : undefined;

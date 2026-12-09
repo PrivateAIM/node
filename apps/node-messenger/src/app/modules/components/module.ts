@@ -141,7 +141,8 @@ function createCachedTokenCreator(
         const grant = await inner();
 
         cached = grant;
-        expiresAt = now + Math.max(0, grant.expires_in - EXPIRY_MARGIN_SECONDS) * 1000;
+        // a grant without `expires_in` is not cached: the next call mints a fresh one
+        expiresAt = now + Math.max(0, (grant.expires_in ?? 0) - EXPIRY_MARGIN_SECONDS) * 1000;
 
         return grant;
     };

@@ -13,9 +13,9 @@ import {
     EnvironmentName,
     LoggerInjectionKey,
     RedisClientInjectionKey,
-    createAuthupClientTokenCreator,
 } from '@privateaim/server-kit';
 import {
+    createAuthupTokenCache,
     createAuthupTokenVerifier,
     mountDecoratorsMiddleware,
     mountErrorMiddleware,
@@ -34,10 +34,12 @@ export class HTTPModule implements IModule {
     // `components` + `coreClient` register the ports the controllers resolve (delivery,
     // crypto, hub, participant resolver, analysis lookup). `authupClient` is optional so
     // partial builds (e.g. tests) still work; when present it must set up before HTTP so
-    // the authorization middleware + permission checker run.
+    // the authorization middleware + permission evaluator run.
     readonly dependencies: (string | ModuleDependency)[] = ['config', 'components', 'coreClient', { name: 'authupClient', optional: true }];
 
     private instance: HTTPServer | undefined;
+
+    private disposeTokenCache: (() => void) | undefined;
 
     async setup(container: IContainer): Promise<void> {
         const config = container.resolve(ConfigInjectionKey);
@@ -55,7 +57,16 @@ export class HTTPModule implements IModule {
         const authupResult = container.tryResolve(AuthupClientInjectionKey);
         const redisResult = container.tryResolve(RedisClientInjectionKey);
 
-        // controllers are mounted separately (below) so the permission-checker override
+        // token-verification results are cached in Redis when available (on a dedicated,
+        // bounded client), else in process memory.
+        const tokenCache = createAuthupTokenCache({
+            redis: redisResult.success ? redisResult.data : undefined,
+            onError: (error) => logger.warn(`Token cache: ${error.message}`),
+        });
+
+        this.disposeTokenCache = tokenCache.dispose;
+
+        // controllers are mounted separately (below) so the permission-evaluator override
         // can sit between the authorization middleware and the controllers.
         mountMiddlewares(app, {
             basic: true,
@@ -65,24 +76,21 @@ export class HTTPModule implements IModule {
             authorization: {
                 authupClient: authupResult.success ? authupResult.data : undefined,
                 redisClient: redisResult.success ? redisResult.data : undefined,
-                dryRun: isTestEnvironment,
                 tokenVerifier: createAuthupTokenVerifier({
                     baseURL: config.authupURL,
-                    creator: createAuthupClientTokenCreator({
-                        baseURL: config.authupURL,
-                        clientId: config.clientId,
-                        clientSecret: config.clientSecret,
+                    client: {
+                        id: config.clientId,
+                        secret: config.clientSecret,
                         realm: config.realm,
-                    }),
-                    redisClient: redisResult.success ? redisResult.data : undefined,
+                    },
+                    cache: tokenCache.cache,
                 }),
             },
             swagger: false,
         });
 
-        // Override the request permission checker so capabilities evaluate against Authup
-        // over HTTP. Skipped in tests, where the authorization middleware's dry-run grant
-        // applies and no Authup client is reachable.
+        // Override the request permission evaluator so capabilities evaluate against Authup
+        // over HTTP. Skipped in tests, where no Authup client is reachable.
         if (authupResult.success && !isTestEnvironment) {
             const gateway = new AuthupPermissionGateway({ client: authupResult.data });
 
@@ -114,6 +122,9 @@ export class HTTPModule implements IModule {
     }
 
     async teardown(container: IContainer): Promise<void> {
+        this.disposeTokenCache?.();
+        this.disposeTokenCache = undefined;
+
         if (!this.instance) {
             return;
         }

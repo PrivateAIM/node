@@ -57,12 +57,12 @@ export class CoreClientModule implements IModule {
         const provider: IAnalysisNodeProvider = {
             list: async (analysisId) => {
                 const response = await client.analysisNode.getMany({
-                    filter: { analysis_id: analysisId },
-                    include: ['node'],
+                    filters: { analysisId },
+                    relations: ['node'],
                 });
 
                 // `node` is typed non-null, but server-core may omit the relation
-                // (include not honored / incomplete data); drop those so the
+                // (relation not honored / incomplete data); drop those so the
                 // resolver never dereferences an undefined node.
                 return response.data
                     .map((entry) => entry.node)
@@ -82,9 +82,9 @@ export class CoreClientModule implements IModule {
         // analysis policy (S3) to bind a caller's token to the path analysis.
         const analysisClientLookup: IAnalysisClientLookup = {
             getClientId: async (analysisId) => {
-                const analysis = await client.analysis.getOne(analysisId);
+                const { data: analysis } = await client.analysis.getOne(analysisId);
 
-                return analysis.client_id;
+                return analysis.clientId;
             },
         };
 

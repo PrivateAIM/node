@@ -47,7 +47,7 @@ deliver → ack loop in `core/inbound`. The analysis-scope rule is the pure func
 - **Inbound (container → node):** node-local Authup JWT (`KEYCLOAK_TOKEN`), verified by
   the standard `@privateaim/server-http-kit` authorization middleware.
 - **Capability:** every analysis-scoped route asserts `ANALYSIS_SELF_MESSAGE_BROKER_USE`
-  via the request permission checker, evaluated against Authup over HTTP
+  via the request permission evaluator, evaluated against Authup over HTTP
   (`IPermissionCheckGateway` → Authup permission-check endpoint, short-TTL cached) — **not**
   from token introspection permissions.
 - **Analysis scope:** `assertClientOwnsAnalysis` requires the caller's client to own the

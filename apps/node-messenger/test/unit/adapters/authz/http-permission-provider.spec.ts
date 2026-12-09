@@ -24,7 +24,10 @@ describe('adapters/authz/http-permission-provider', () => {
 
         const binding = await provider.findOne({ name: 'analysis_self_message_broker_use' });
 
-        expect(binding).toEqual({ permission: { name: 'analysis_self_message_broker_use' } });
+        expect(binding).toEqual({
+            permission: { name: 'analysis_self_message_broker_use' },
+            grants: [{ realmScope: 'own' }],
+        });
         expect(gateway.calls).toEqual([{ permission: 'analysis_self_message_broker_use', identity: IDENTITY }]);
     });
 

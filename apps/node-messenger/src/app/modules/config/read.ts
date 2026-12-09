@@ -12,16 +12,16 @@ import type { Config } from './types.ts';
 
 export function readConfigFromEnv(): Partial<Config> {
     return {
-        env: read(EnvironmentInputKey.ENV, EnvironmentName.DEVELOPMENT) as `${EnvironmentName}`,
-        port: readInt(EnvironmentInputKey.PORT, ConfigDefaults.PORT),
+        env: read(EnvironmentInputKey.ENV, { default: EnvironmentName.DEVELOPMENT }) as `${EnvironmentName}`,
+        port: readInt(EnvironmentInputKey.PORT, { default: ConfigDefaults.PORT }),
 
-        clientId: read(EnvironmentInputKey.CLIENT_ID, ConfigDefaults.CLIENT_ID),
-        clientSecret: read(EnvironmentInputKey.CLIENT_SECRET, ConfigDefaults.CLIENT_SECRET),
-        realm: read(EnvironmentInputKey.REALM, ConfigDefaults.REALM),
+        clientId: read(EnvironmentInputKey.CLIENT_ID, { default: ConfigDefaults.CLIENT_ID }),
+        clientSecret: read(EnvironmentInputKey.CLIENT_SECRET, { default: ConfigDefaults.CLIENT_SECRET }),
+        realm: read(EnvironmentInputKey.REALM, { default: ConfigDefaults.REALM }),
 
-        authupURL: read(EnvironmentInputKey.AUTHUP_URL, ConfigDefaults.AUTHUP_URL),
-        hubURL: read(EnvironmentInputKey.HUB_URL, ConfigDefaults.HUB_URL),
-        coreURL: read(EnvironmentInputKey.CORE_URL, ConfigDefaults.CORE_URL),
+        authupURL: read(EnvironmentInputKey.AUTHUP_URL, { default: ConfigDefaults.AUTHUP_URL }),
+        hubURL: read(EnvironmentInputKey.HUB_URL, { default: ConfigDefaults.HUB_URL }),
+        coreURL: read(EnvironmentInputKey.CORE_URL, { default: ConfigDefaults.CORE_URL }),
 
         nodePrivateKey: read(EnvironmentInputKey.NODE_PRIVATE_KEY),
     };

@@ -44,13 +44,13 @@ describe('adapters/hub/client', () => {
         client.pullResult = {
             messages: [{
                 id: 'm1',
-                sender_type: 'client',
-                sender_id: 'other',
-                recipient_type: 'client',
-                recipient_id: 'node-1',
+                senderType: 'client',
+                senderId: 'other',
+                recipientType: 'client',
+                recipientId: 'node-1',
                 data: 'cipher',
                 metadata: null,
-                created_at: '2026-01-01T00:00:00.000Z',
+                createdAt: '2026-01-01T00:00:00.000Z',
             }],
         };
 

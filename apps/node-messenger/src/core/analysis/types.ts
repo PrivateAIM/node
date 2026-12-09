@@ -18,8 +18,8 @@ export type AnalysisParticipant = {
 export type CoreNode = {
     id: string,
     type: string,
-    client_id: string | null,
-    public_key: string | null
+    clientId: string | null,
+    publicKey: string | null
 };
 
 /**

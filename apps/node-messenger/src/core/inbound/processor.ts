@@ -275,7 +275,7 @@ export class InboundDeliveryProcessor {
             throw new InboundProcessingError('message carries no ciphertext payload', { permanent: true });
         }
 
-        const senderPublicKey = await this.resolveSenderPublicKey(analysisId, message.sender_id);
+        const senderPublicKey = await this.resolveSenderPublicKey(analysisId, message.senderId);
 
         // `analysisId` is bound into the key derivation (HKDF info, matching the seal path),
         // so a `metadata.analysisId` relabelled in transit by the untrusted Hub fails to

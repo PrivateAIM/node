@@ -79,9 +79,9 @@ function setup() {
 }
 
 /**
- * Build a minimal request event — the permission checker and identity live on `store`
+ * Build a minimal request event — the permission evaluator and identity live on `store`
  * (where the `useRequest*` helpers read them), and `response.status` is what the
- * controller mutates. `check` defaults to an allow; pass a throwing one to simulate a
+ * controller mutates. `check` (the evaluator's `evaluate`) defaults to an allow; pass a throwing one to simulate a
  * denied capability.
  */
 function createEvent(options: {
@@ -94,8 +94,8 @@ function createEvent(options: {
     const event = {
         store: {
             identity: options.identity ?? OWNER,
-            permissionChecker: {
-                check: async (ctx: { name: string | string[] }) => {
+            permissionEvaluator: {
+                evaluate: async (ctx: { name: string | string[] }) => {
                     checks.push(ctx);
                     await check(ctx);
                 },
