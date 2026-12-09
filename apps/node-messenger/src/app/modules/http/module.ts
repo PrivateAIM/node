@@ -26,6 +26,7 @@ import {
     mountMiddlewares,
 } from '@privateaim/server-http-kit';
 import { AuthupPermissionGateway } from '../../../adapters/authz/index.ts';
+import { withoutAuthorizationCatalog, withoutIntrospectionPermissions } from '../../../adapters/http/middleware/authorization.ts';
 import { mountPermissionChecker } from '../../../adapters/http/middleware/permission-checker.ts';
 import { ConfigInjectionKey } from '../config/constants.ts';
 import { createControllers } from './controller.ts';
@@ -87,6 +88,28 @@ export class HTTPModule implements IModule {
 
         this.disposeTokenCache = tokenCache.dispose;
 
+        // Capabilities evaluate against Authup over HTTP (permission-evaluator override below),
+        // not against the authorization catalog. Skipped in tests, where no Authup client is
+        // reachable.
+        const overrideEvaluator = authupResult.success && !isTestEnvironment;
+
+        const tokenVerifier = createAuthupTokenVerifier({
+            baseURL: config.authupURL,
+            client: {
+                id: config.clientId,
+                secret: config.clientSecret,
+                realm: config.realm,
+            },
+            cache: tokenCache.cache,
+        });
+
+        let authupClient = authupResult.success ? authupResult.data : undefined;
+
+        if (overrideEvaluator && authupClient) {
+            // the middleware's own evaluator is replaced, so it must not need the catalog
+            authupClient = withoutAuthorizationCatalog(authupClient);
+        }
+
         // controllers are mounted separately (below) so the permission-evaluator override
         // can sit between the authorization middleware and the controllers.
         mountMiddlewares(app, {
@@ -97,24 +120,16 @@ export class HTTPModule implements IModule {
             // this also caps failed authentications per address before introspection
             rateLimit: isTestEnvironment ? false : { trustProxy: config.trustProxy },
             authorization: {
-                authupClient: authupResult.success ? authupResult.data : undefined,
+                authupClient,
                 redisClient: redisResult.success ? redisResult.data : undefined,
-                tokenVerifier: createAuthupTokenVerifier({
-                    baseURL: config.authupURL,
-                    client: {
-                        id: config.clientId,
-                        secret: config.clientSecret,
-                        realm: config.realm,
-                    },
-                    cache: tokenCache.cache,
-                }),
+                tokenVerifier: overrideEvaluator ?
+                    withoutIntrospectionPermissions(tokenVerifier) :
+                    tokenVerifier,
             },
             swagger: false,
         });
 
-        // Override the request permission evaluator so capabilities evaluate against Authup
-        // over HTTP. Skipped in tests, where no Authup client is reachable.
-        if (authupResult.success && !isTestEnvironment) {
+        if (overrideEvaluator && authupResult.success) {
             const gateway = new AuthupPermissionGateway({ client: authupResult.data });
 
             mountPermissionChecker(app, gateway);
@@ -153,6 +168,15 @@ export class HTTPModule implements IModule {
         if (health.success) {
             health.data.markStarted();
         }
+    }
+
+    /**
+     * Setup threw (e.g. the port is taken): teardown is skipped for this module, so
+     * release the token cache's dedicated Redis connection here.
+     */
+    async onError(): Promise<void> {
+        this.disposeTokenCache?.();
+        this.disposeTokenCache = undefined;
     }
 
     async teardown(container: IContainer): Promise<void> {
