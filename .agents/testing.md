@@ -29,6 +29,17 @@ export default defineConfig({
 Test files live in `test/unit/` and use the `.spec.ts` extension, grouped by domain
 (`test/unit/<layer>/<area>/*.spec.ts`).
 
+## Test Scope
+
+- The testing target of `apps/<app>/test/` (or `packages/<pkg>/test/`) is that workspace's source code. To test it, tests may import anything the workspace declares as a dependency: other packages of the repo it depends on, test kits, the test runner and other libraries. Fixtures live under its test directory.
+- Tests check what the code does, not what is in the repository. Never write a test that checks whether agent docs, a `Dockerfile`, CI workflows or the dependency manifest exist or what they contain; the tools that use those files already check them.
+- Tests never import a package the package under test does not depend on. If `b` depends on `a`, the tests of `a` never import `b`, and adding `b` as a test dependency of `a` to make it work creates a circular dependency.
+- Import other packages by name, as any consumer would, never through a relative path such as `../other-package/src`.
+
+## Testing Philosophy
+
+Tests should assert *expected* behavior based on the service contract and architecture docs, not merely confirm what the implementation currently does. If a test fails, it may surface a real bug in the implementation rather than a test error.
+
 ## Fakes Over Mocks
 
 **Always prefer fake implementations over `vi.fn()` / `vi.mock()`.** The hexagonal
