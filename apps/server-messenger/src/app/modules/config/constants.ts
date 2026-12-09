@@ -5,45 +5,96 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { defineSchema, readEnvString } from '@authup/server-config-kit';
 import type { TypedToken } from 'eldin';
-import { ConfigInjectionKey as BaseConfigInjectionKey } from '@privateaim/server-kit';
-import type { Config } from './types.ts';
+import { ConfigInjectionKey as BaseConfigInjectionKey, EnvironmentName, canonicalizeTrustProxy } from '@privateaim/server-kit';
+import { z } from 'zod';
+import { readEnvIntStrict } from './reader.ts';
+import type { Config, ConfigSchemaData } from './types.ts';
 
 export const ConfigInjectionKey = BaseConfigInjectionKey as unknown as TypedToken<Config>;
 
-export const ConfigDefaults = {
-    PORT: 3000,
-
-    // every X-Forwarded-For hop is trusted; the failed-authentication limiter stays off
-    // until TRUST_PROXY names a hop count or an allowlist
-    TRUST_PROXY: true,
-    SHUTDOWN_DELAY: 0,
-
-    REALM: 'master',
-
-    CLIENT_ID: 'system',
-    CLIENT_SECRET: 'start123',
-
-    AUTHUP_URL: 'http://127.0.0.1:3010/',
-    HUB_URL: 'http://127.0.0.1:3000/',
-    CORE_URL: 'http://127.0.0.1:3001/',
-} as const;
-
-export enum EnvironmentInputKey {
-    ENV = 'NODE_ENV',
-    PORT = 'PORT',
-    TRUST_PROXY = 'TRUST_PROXY',
-    SHUTDOWN_DELAY = 'SHUTDOWN_DELAY',
-
-    CLIENT_ID = 'CLIENT_ID',
-    CLIENT_SECRET = 'CLIENT_SECRET',
-
-    REALM = 'REALM',
-
-    AUTHUP_URL = 'AUTHUP_URL',
-    HUB_URL = 'HUB_URL',
-    CORE_URL = 'CORE_URL',
-
-    // PEM/SPKI (hex-encoded) private key for node-to-node E2E crypto; operator-held.
-    NODE_PRIVATE_KEY = 'NODE_PRIVATE_KEY',
-}
+export const CONFIG_SCHEMA = defineSchema<ConfigSchemaData, 'nodePrivateKey'>({
+    env: {
+        type: z.enum([EnvironmentName.TEST, EnvironmentName.DEVELOPMENT, EnvironmentName.PRODUCTION]),
+        default: EnvironmentName.DEVELOPMENT,
+        description: 'Runtime environment.',
+        env: 'NODE_ENV',
+        readEnv: readEnvString,
+    },
+    port: {
+        type: z.number().int().nonnegative().max(65535),
+        default: 3000,
+        description: 'Port the HTTP server listens on.',
+        env: 'PORT',
+        readEnv: readEnvIntStrict,
+    },
+    trustProxy: {
+        type: z.union([
+            z.boolean(),
+            z.number().int().nonnegative(),
+            z.array(z.string().min(1)),
+        ]),
+        default: true,
+        description: 'Which X-Forwarded-For hops are trusted: every hop (true), none (false), a hop count or an ' +
+            'allowlist. The failed-authentication limiter stays off until a hop count or an allowlist is named.',
+        env: 'TRUST_PROXY',
+        readEnv: (raw) => canonicalizeTrustProxy(raw),
+    },
+    shutdownDelay: {
+        type: z.number().int().nonnegative(),
+        default: 0,
+        description: 'Seconds the listener keeps serving after SIGTERM while /readyz answers 503.',
+        env: 'SHUTDOWN_DELAY',
+        readEnv: readEnvIntStrict,
+    },
+    realm: {
+        type: z.string().min(1),
+        default: 'master',
+        description: 'Authup realm of the node client.',
+        env: 'REALM',
+        readEnv: readEnvString,
+    },
+    clientId: {
+        type: z.string().min(1),
+        default: 'system',
+        description: 'Authup node client id.',
+        env: 'CLIENT_ID',
+        readEnv: readEnvString,
+    },
+    clientSecret: {
+        type: z.string().min(1),
+        default: 'start123',
+        description: 'Authup node client secret.',
+        env: 'CLIENT_SECRET',
+        readEnv: readEnvString,
+    },
+    authupURL: {
+        type: z.url(),
+        default: 'http://127.0.0.1:3010/',
+        description: 'Node-local Authup identity provider URL.',
+        env: 'AUTHUP_URL',
+        readEnv: readEnvString,
+    },
+    hubURL: {
+        type: z.url(),
+        default: 'http://127.0.0.1:3000/',
+        description: 'Hub messenger base URL.',
+        env: 'HUB_URL',
+        readEnv: readEnvString,
+    },
+    coreURL: {
+        type: z.url(),
+        default: 'http://127.0.0.1:3001/',
+        description: 'server-core base URL.',
+        env: 'CORE_URL',
+        readEnv: readEnvString,
+    },
+    nodePrivateKey: {
+        type: z.string().min(1),
+        description: 'PEM/SPKI (hex-encoded) private key for node-to-node E2E crypto; operator-held.',
+        env: 'NODE_PRIVATE_KEY',
+        readEnv: readEnvString,
+        resolve: ({ value }) => value as string | undefined,
+    },
+});

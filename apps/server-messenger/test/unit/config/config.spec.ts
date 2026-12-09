@@ -5,12 +5,17 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { Envix } from 'envix';
 import { describe, expect, it } from 'vitest';
-import { normalizeConfig } from '../../../src/app/modules/config/normalize.ts';
+import { readConfig } from '../../../src/app/modules/config/read.ts';
+
+function source(record: Record<string, string>): Envix {
+    return new Envix({ read: (key) => record[key] });
+}
 
 describe('app/config', () => {
     it('applies defaults for an empty input', async () => {
-        const config = await normalizeConfig({});
+        const config = await readConfig(source({}));
 
         expect(config.port).toBe(3000);
         expect(config.trustProxy).toBe(true);
@@ -22,11 +27,11 @@ describe('app/config', () => {
     });
 
     it('keeps provided values', async () => {
-        const config = await normalizeConfig({
-            port: 4001,
-            hubURL: 'https://hub.example.org/',
-            coreURL: 'https://core.example.org/',
-        });
+        const config = await readConfig(source({
+            PORT: '4001',
+            HUB_URL: 'https://hub.example.org/',
+            CORE_URL: 'https://core.example.org/',
+        }));
 
         expect(config.port).toBe(4001);
         expect(config.hubURL).toBe('https://hub.example.org/');

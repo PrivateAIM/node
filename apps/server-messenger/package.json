@@ -24,6 +24,7 @@
     },
     "dependencies": {
         "@authup/access": "^1.0.0-beta.78",
+        "@authup/server-config-kit": "^1.0.0-beta.78",
         "@privateaim/core-http-kit": "^0.22.0",
         "@privateaim/errors": "^0.21.2",
         "@privateaim/kit": "^0.21.2",
@@ -43,6 +44,7 @@
         "orkos": "^1.1.1",
         "reflect-metadata": "^0.2.2",
         "routup": "^6.7.0",
+        "smob": "^1.6.2",
         "validup": "^2.0.2",
         "zod": "^4.6.7"
     },

@@ -7,15 +7,15 @@
 
 import { Envix } from 'envix';
 import { describe, expect, it } from 'vitest';
-import { readConfigFromEnv } from '../../../src/app/modules/config/read.ts';
+import { readConfig } from '../../../src/app/modules/config/read.ts';
 
 function source(record: Record<string, string>): Envix {
     return new Envix({ read: (key) => record[key] });
 }
 
 describe('app/config/read', () => {
-    it('maps the environment keys to config fields', () => {
-        const config = readConfigFromEnv(source({
+    it('maps the environment keys to config fields', async () => {
+        const config = await readConfig(source({
             NODE_ENV: 'production',
             PORT: '4001',
             CLIENT_ID: 'node-client',
@@ -32,26 +32,26 @@ describe('app/config/read', () => {
         });
     });
 
-    it('falls back to the development defaults for unset keys', () => {
-        const config = readConfigFromEnv(source({}));
+    it('falls back to the development defaults for unset keys', async () => {
+        const config = await readConfig(source({}));
 
         expect(config.env).toBe('development');
         expect(config.port).toBe(3000);
-        expect(config.trustProxy).toBeUndefined();
-        expect(config.shutdownDelay).toBeUndefined();
+        expect(config.trustProxy).toBe(true);
+        expect(config.shutdownDelay).toBe(0);
         expect(config.nodePrivateKey).toBeUndefined();
     });
 
-    it.each(['8080abc', '0x1F90', 'Infinity', ''])('refuses a malformed PORT (%s) instead of reading it partially', (value) => {
-        expect(() => readConfigFromEnv(source({ PORT: value }))).toThrow(/PORT/);
+    it.each(['8080abc', '0x1F90', 'Infinity', ''])('refuses a malformed PORT (%s) instead of reading it partially', async (value) => {
+        await expect(readConfig(source({ PORT: value }))).rejects.toThrow(/PORT/);
     });
 
-    it('refuses a malformed SHUTDOWN_DELAY', () => {
-        expect(() => readConfigFromEnv(source({ SHUTDOWN_DELAY: '5s' }))).toThrow(/SHUTDOWN_DELAY/);
+    it('refuses a malformed SHUTDOWN_DELAY', async () => {
+        await expect(readConfig(source({ SHUTDOWN_DELAY: '5s' }))).rejects.toThrow(/SHUTDOWN_DELAY/);
     });
 
-    it('reads SHUTDOWN_DELAY as seconds', () => {
-        expect(readConfigFromEnv(source({ SHUTDOWN_DELAY: '15' })).shutdownDelay).toBe(15);
+    it('reads SHUTDOWN_DELAY as seconds', async () => {
+        expect((await readConfig(source({ SHUTDOWN_DELAY: '15' }))).shutdownDelay).toBe(15);
     });
 
     it.each([
@@ -59,7 +59,7 @@ describe('app/config/read', () => {
         ['true', true],
         ['false', false],
         ['10.0.0.0/8, Loopback', ['10.0.0.0/8', 'loopback']],
-    ])('canonicalizes TRUST_PROXY %s', (value, expected) => {
-        expect(readConfigFromEnv(source({ TRUST_PROXY: value })).trustProxy).toEqual(expected);
+    ])('canonicalizes TRUST_PROXY %s', async (value, expected) => {
+        expect((await readConfig(source({ TRUST_PROXY: value }))).trustProxy).toEqual(expected);
     });
 });

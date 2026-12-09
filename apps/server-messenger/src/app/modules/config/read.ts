@@ -5,46 +5,30 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { EnvironmentName, canonicalizeTrustProxy } from '@privateaim/server-kit';
+import {
+    buildSchemaDefaults,
+    mergeSchemaData,
+    readSchemaFromEnv,
+    resolveSchemaData,
+} from '@authup/server-config-kit';
 import type { Envix } from 'envix';
-import { envix } from 'envix';
-import { ConfigDefaults, EnvironmentInputKey } from './constants.ts';
-import type { Config } from './types.ts';
+import { CONFIG_SCHEMA } from './constants.ts';
+import { parseConfig } from './parse.ts';
+import type { Config, ConfigSchemaData } from './types.ts';
 
 /**
- * Read an optional integer strictly: a set but malformed value (`8080abc`, `0x1F90`)
- * fails startup with an error naming the key instead of being read partially.
+ * Read the config from the environment, validate it and layer it over the defaults.
+ * `source` defaults to the process environment and is injectable for specs.
  */
-function readStrictInt(source: Envix, key: EnvironmentInputKey): number | undefined {
-    if (!source.has(key)) {
-        return undefined;
-    }
+export async function readConfig(source?: Envix): Promise<Config> {
+    const parsed = await parseConfig(readSchemaFromEnv<ConfigSchemaData>(CONFIG_SCHEMA, source));
 
-    return source.readInt(key, { required: true, strict: true });
-}
-
-/**
- * Map the environment to a (partial) config. Defaults applied here are the development
- * ones; `normalizeConfig` validates the result. `source` defaults to the process
- * environment and is injectable for specs.
- */
-export function readConfigFromEnv(source: Envix = envix): Partial<Config> {
-    const trustProxy = source.read(EnvironmentInputKey.TRUST_PROXY);
-
-    return {
-        env: source.read(EnvironmentInputKey.ENV, { default: EnvironmentName.DEVELOPMENT }) as `${EnvironmentName}`,
-        port: readStrictInt(source, EnvironmentInputKey.PORT) ?? ConfigDefaults.PORT,
-        trustProxy: trustProxy === undefined ? undefined : canonicalizeTrustProxy(trustProxy),
-        shutdownDelay: readStrictInt(source, EnvironmentInputKey.SHUTDOWN_DELAY),
-
-        clientId: source.read(EnvironmentInputKey.CLIENT_ID, { default: ConfigDefaults.CLIENT_ID }),
-        clientSecret: source.read(EnvironmentInputKey.CLIENT_SECRET, { default: ConfigDefaults.CLIENT_SECRET }),
-        realm: source.read(EnvironmentInputKey.REALM, { default: ConfigDefaults.REALM }),
-
-        authupURL: source.read(EnvironmentInputKey.AUTHUP_URL, { default: ConfigDefaults.AUTHUP_URL }),
-        hubURL: source.read(EnvironmentInputKey.HUB_URL, { default: ConfigDefaults.HUB_URL }),
-        coreURL: source.read(EnvironmentInputKey.CORE_URL, { default: ConfigDefaults.CORE_URL }),
-
-        nodePrivateKey: source.read(EnvironmentInputKey.NODE_PRIVATE_KEY),
-    };
+    return resolveSchemaData<ConfigSchemaData>(
+        CONFIG_SCHEMA,
+        mergeSchemaData<ConfigSchemaData>(
+            CONFIG_SCHEMA,
+            buildSchemaDefaults<ConfigSchemaData>(CONFIG_SCHEMA),
+            parsed,
+        ),
+    ) as Config;
 }
