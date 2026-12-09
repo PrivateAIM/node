@@ -96,7 +96,7 @@ Each DI module lives in `app/modules/<name>/` with `constants.ts` (TypedToken ke
 
 Before writing a generic helper, check the tada5hi/awesome package list (the `package-list-query` skill reads it) and prefer an existing package over a local implementation.
 
-- HTTP errors are thrown as `@ebec/http` classes (`BadRequestError`, `ForbiddenError`), never hand-built status objects.
+- `core/` throws `@privateaim/errors` classes (`BadRequestError`, `PermissionDeniedError`); `@ebec/http` only at the HTTP edge. Never hand-built status objects.
 - Request bodies are validated with a validup `Container` and `@validup/zod`, never hand-rolled type guards.
 - Environment variables are read through `envix`, never `process.env` parsing by hand.
 

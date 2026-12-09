@@ -5,14 +5,14 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { ForbiddenError } from '@ebec/http';
+import { PermissionDeniedError } from '@privateaim/errors';
 import type { IAnalysisClientLookup } from './types.ts';
 
 /**
  * Assert the caller's client owns `analysisId` — the node-specific analysis-scope rule
  * (the Hub is analysis-agnostic). The caller's client comes from the verified request
  * identity and must equal the analysis's client in server-core. Throws
- * {@link ForbiddenError} on a missing client or a mismatch.
+ * {@link PermissionDeniedError} on a missing client or a mismatch.
  *
  * Each analysis has a **dedicated** client (1:1), so matching the caller's client to the
  * analysis owner is exact analysis-level isolation — a different analysis resolves to a
@@ -27,12 +27,12 @@ export async function assertClientOwnsAnalysis(
     clientId: string | undefined,
 ): Promise<void> {
     if (!clientId) {
-        throw new ForbiddenError('The caller is not bound to a client.');
+        throw new PermissionDeniedError('The caller is not bound to a client.');
     }
 
     const analysisClientId = await analyses.getClientId(analysisId);
 
     if (!analysisClientId || analysisClientId !== clientId) {
-        throw new ForbiddenError('The caller does not belong to this analysis.');
+        throw new PermissionDeniedError('The caller does not belong to this analysis.');
     }
 }

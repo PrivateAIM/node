@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { BadRequestError } from '@ebec/http';
+import { BadRequestError } from '@privateaim/errors';
 import type { MessageSealInput } from '@privateaim/kit';
 import { MessagePartyKind } from '@privateaim/messenger-kit';
 import type { AnalysisParticipant } from '../analysis/index.ts';
@@ -28,6 +28,7 @@ export async function dispatchAnalysisMessage(
         const participant = byNodeId.get(nodeId);
 
         if (!participant) {
+            // Upstream: PrivateAIM/hub#TBD (ask for a ValidationError)
             throw new BadRequestError(`'${nodeId}' is not a participant of this analysis.`);
         }
 
