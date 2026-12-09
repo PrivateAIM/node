@@ -68,7 +68,7 @@ shared kits will be added here as the service set grows.
 
 ### Prerequisites
 
-- **Node.js** 24+
+- **Node.js** 26+
 - **npm** (workspaces)
 
 External services (for running the broker locally):

@@ -186,11 +186,11 @@ describe('adapters/crypto/service', () => {
 
         // flip a whole byte on the decoded frame so the change can't be lost to
         // base64 padding; the first byte lives in the HKDF salt
-        const raw = Buffer.from(frame, 'base64');
+        const raw = Uint8Array.fromBase64(frame);
 
         raw[0] ^= 0xff;
 
-        await expect(serviceB.open(raw.toString('base64'), aPubHex)).rejects.toThrow();
+        await expect(serviceB.open(raw.toBase64(), aPubHex)).rejects.toThrow();
     });
 
     it('throws when the ciphertext/tag region is tampered', async () => {
@@ -204,11 +204,11 @@ describe('adapters/crypto/service', () => {
         const frame = await serviceA.seal(`msg ${randomUUID()}`, bPubHex);
 
         // the last byte lives in the GCM auth tag
-        const raw = Buffer.from(frame, 'base64');
+        const raw = Uint8Array.fromBase64(frame);
 
         raw[raw.length - 1] ^= 0xff;
 
-        await expect(serviceB.open(raw.toString('base64'), aPubHex)).rejects.toThrow();
+        await expect(serviceB.open(raw.toBase64(), aPubHex)).rejects.toThrow();
     });
 
     it('throws the explicit kit error for a malformed/too-short frame', async () => {

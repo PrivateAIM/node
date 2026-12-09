@@ -24,7 +24,7 @@ npm run lint:fix                # ESLint with auto-fix
 npm run cli --workspace=apps/node-message-broker -- start
 ```
 
-- **Node.js**: 24
+- **Node.js**: 26
 - **Package manager**: npm (workspaces)
 - **Build orchestration**: Nx
 
