@@ -1,5 +1,5 @@
 {
-    "name": "@privateaim/node-root",
+    "name": "@privateaim/root",
     "type": "module",
     "private": true,
     "author": {

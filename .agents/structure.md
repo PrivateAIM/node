@@ -11,7 +11,7 @@ Runnable services, located in `apps/`.
 
 | Application              | Purpose                                                      |
 |-------------------------|-------------------------------------------------------------|
-| `node-messenger` | Node-side messenger (container API, E2E crypto, local delivery, Hub link) |
+| `server-messenger` | Node-side messenger (container API, E2E crypto, local delivery, Hub link) |
 
 ## Packages
 
@@ -23,7 +23,7 @@ from local copies.
 ## Per-Application Directory Layout (hexagonal)
 
 ```
-apps/node-messenger/src/
+apps/server-messenger/src/
 ├── core/                       # Domain logic — ports only, zero infra imports
 │   ├── hub/                    # IHubClient — send / pull / ack / onWakeup
 │   ├── crypto/                 # ICryptoService — seal / open (node-to-node E2E)

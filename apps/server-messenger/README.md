@@ -4,7 +4,7 @@
   </a>
 </p>
 
-<h1 align="center">@privateaim/node-messenger 💬</h1>
+<h1 align="center">@privateaim/server-messenger 💬</h1>
 
 <p align="center">
   <b>The node-side messenger for the FLAME platform.</b><br>

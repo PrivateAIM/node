@@ -9,8 +9,8 @@ Mirrors the FLAME Hub repo. Only the deltas worth restating are below.
 ```
 type(scope): description
 
-feat(node-messenger): add webhook delivery
-fix(node-messenger): handle hub wakeup reconnect
+feat(server-messenger): add webhook delivery
+fix(server-messenger): handle hub wakeup reconnect
 chore: release
 ```
 

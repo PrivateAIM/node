@@ -15,7 +15,7 @@ Each service has `app/builder.ts` (`ServiceXApplicationBuilder extends BaseAppli
 with fluent `withConfig()/…/withHTTP()`, and `app/factory.ts` exposing `createApplication()`.
 DI modules implement `IModule` from `orkos`; injection keys are `TypedToken<T>` from `eldin`.
 
-## node-messenger data flow
+## server-messenger data flow
 
 The node messenger is a thin encrypt/decrypt + local-delivery adapter in front of the Hub's
 durable mailbox. It is **analysis-aware** (unlike the Hub).

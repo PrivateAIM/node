@@ -52,7 +52,7 @@ architecture as the Hub backend services.
 
 | Service | Description |
 |---------|-------------|
-| **[node-messenger](apps/node-messenger)** 💬 | Node-side messenger — `flamesdk`-compatible container REST API, node-to-node end-to-end crypto, and local webhook delivery; relays to and pulls from the Hub durable mailbox. Replaces the legacy Java `node-message-broker`. |
+| **[server-messenger](apps/server-messenger)** 💬 | Node-side messenger — `flamesdk`-compatible container REST API, node-to-node end-to-end crypto, and local webhook delivery; relays to and pulls from the Hub durable mailbox. Replaces the legacy Java `node-message-broker`. |
 
 _Further node-side services may be added here over time; others may remain in their own repositories._
 
@@ -96,7 +96,7 @@ npm run lint:fix   # with auto-fix
 
 ```bash
 # Run a service (CLI entry point)
-npm run cli --workspace=apps/node-messenger -- start
+npm run cli --workspace=apps/server-messenger -- start
 ```
 
 Each service documents its own configuration and scripts in its `README.md`.

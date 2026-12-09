@@ -21,7 +21,7 @@ npm run lint                    # ESLint across all packages
 npm run lint:fix                # ESLint with auto-fix
 
 # Run a service
-npm run cli --workspace=apps/node-messenger -- start
+npm run cli --workspace=apps/server-messenger -- start
 ```
 
 - **Node.js**: 26
@@ -37,7 +37,7 @@ ESM (`dist/index.mjs` + types); services compile with tsdown + tsc.
 
 | Application                  | Purpose                                                                 | Key Dependencies                                  |
 |------------------------------|-------------------------------------------------------------------------|---------------------------------------------------|
-| `node-messenger`      | Node-side messenger: container REST API, E2E crypto, local delivery; relays to the Hub durable mailbox | `@privateaim/messenger-kit`, `@privateaim/messenger-http-kit`, `@privateaim/kit`, `@privateaim/server-kit`, routup |
+| `server-messenger`      | Node-side messenger: container REST API, E2E crypto, local delivery; relays to the Hub durable mailbox | `@privateaim/messenger-kit`, `@privateaim/messenger-http-kit`, `@privateaim/kit`, `@privateaim/server-kit`, routup |
 
 ## Relationship to the Hub
 
@@ -52,7 +52,7 @@ wakeup and long-poll pull. Division of responsibility:
   node client; `analysisId` rides in message metadata and the Hub never interprets it.
 
 The send → store → wakeup → pull → decrypt → deliver flow is in
-[architecture.md](.agents/architecture.md#node-messenger-data-flow); the cross-repo
+[architecture.md](.agents/architecture.md#server-messenger-data-flow); the cross-repo
 roadmap is PrivateAIM/hub#1710.
 
 ## Detailed Guides

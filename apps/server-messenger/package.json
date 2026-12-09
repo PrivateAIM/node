@@ -1,5 +1,5 @@
 {
-    "name": "@privateaim/node-messenger",
+    "name": "@privateaim/server-messenger",
     "type": "module",
     "version": "0.1.0",
     "private": true,
