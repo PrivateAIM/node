@@ -76,10 +76,32 @@ function createApp(subKind: 'client' | 'user' = 'client') {
     mountErrorMiddleware(app);
 
     return {
-        app, 
-        gateway, 
-        state, 
+        app,
+        gateway,
+        state,
     };
+}
+
+function createFactoryOnlyApp() {
+    const gateway = new FakePermissionCheckGateway();
+    const app = new App();
+
+    // as in production: no Authup client, the factory alone decides capabilities
+    mountAuthorizationMiddleware(app, {
+        tokenVerifier: createVerifier('client'),
+        permissionEvaluator: createPermissionEvaluatorFactory(gateway),
+    });
+
+    app.get('/check', defineCoreHandler(async (event) => {
+        await useRequestPermissionEvaluator(event)
+            .evaluate({ name: PermissionName.ANALYSIS_SELF_MESSAGE_BROKER_USE });
+
+        return { id: useRequestIdentity(event)?.id };
+    }));
+
+    mountErrorMiddleware(app);
+
+    return { app, gateway };
 }
 
 function request(app: App) {
@@ -89,9 +111,9 @@ function request(app: App) {
 describe('adapters/http/middleware/built-in/permission-evaluator', () => {
     it('authenticates without reading the catalog and evaluates the capability over HTTP', async () => {
         const {
-            app, 
-            gateway, 
-            state, 
+            app,
+            gateway,
+            state,
         } = createApp();
 
         const response = await request(app);
@@ -139,5 +161,21 @@ describe('adapters/http/middleware/built-in/permission-evaluator', () => {
             realmId: 'realm-1',
             realmName: 'master',
         }]);
+    });
+
+    it('authenticates without an Authup client and lets the gateway decide the capability', async () => {
+        const { app, gateway } = createFactoryOnlyApp();
+
+        const allowed = await request(app);
+
+        expect(allowed.status).toBe(200);
+        expect(await allowed.json()).toEqual({ id: 'subject-1' });
+
+        gateway.result = false;
+
+        const denied = await request(app);
+
+        expect(denied.status).toBe(403);
+        expect(gateway.calls).toHaveLength(2);
     });
 });

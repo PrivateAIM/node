@@ -109,7 +109,8 @@ export class HTTPModule implements IModule {
             // with a trustProxy that cannot be forged (false, a hop count or an allowlist)
             // this also caps failed authentications per address before introspection
             rateLimit: isTestEnvironment ? false : { trustProxy: config.trustProxy },
-            // with an evaluator factory the middleware reads no catalog and needs no client
+            // with an evaluator factory the middleware reads no catalog and needs no client;
+            // `authupResult.success` is repeated so TypeScript narrows `authupResult.data`
             authorization: overrideEvaluator && authupResult.success ?
                 {
                     redisClient: redisResult.success ? redisResult.data : undefined,
