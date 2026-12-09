@@ -98,7 +98,7 @@ Before writing a generic helper, check the tada5hi/awesome package list (the `pa
 
 - `core/` throws `@privateaim/errors` classes (`BadRequestError`, `PermissionDeniedError`); `@ebec/http` only at the HTTP edge. Never hand-built status objects.
 - Request bodies are validated with a validup `Container` and `@validup/zod`, never hand-rolled type guards.
-- Environment variables are read through `envix`, never `process.env` parsing by hand.
+- Environment variables are read through the env readers of `@authup/server-config-kit` (envix underneath), never `process.env` parsing by hand.
 
 ## Best Practices
 

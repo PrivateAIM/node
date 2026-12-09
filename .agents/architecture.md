@@ -51,7 +51,7 @@ deliver → ack batch step in `core/inbound`, run by the `inbound-delivery` hubw
   (`IPermissionCheckGateway` → Authup permission-check endpoint, short-TTL cached) — **not**
   from token introspection permissions. Because the evaluator is replaced, the authorization
   middleware gets an empty-catalog client and grant-free token data
-  (`adapters/http/middleware/authorization.ts`, PrivateAIM/hub#2131); without them every
+  (`adapters/http/middleware/built-in/authorization.ts`, PrivateAIM/hub#2131); without them every
   authenticated request needs the node client to read Authup's authorization catalog.
 - **Analysis scope:** `assertClientOwnsAnalysis` requires the caller's client to own the
   analysis (server-core `analysis → client` lookup). One dedicated Authup client per
@@ -74,5 +74,5 @@ in sync.
 
 ## Configuration
 
-Environment-based via `envix`, validated with `validup` + Zod, managed by `ConfigModule`.
+One `CONFIG_SCHEMA` on `@authup/server-config-kit` (environment only), validated through `mountSchema` (validup + Zod), managed by `ConfigModule`.
 See the service README for the variable table.
