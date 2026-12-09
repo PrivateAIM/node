@@ -34,7 +34,7 @@ apps/server-messenger/src/
 │   └── inbound/                # batch decrypt → deliver → ack (InboundBatchProcessor)
 ├── adapters/                   # External system implementations
 │   ├── http/controllers/       # Container-facing REST controllers (thin) + validup/zod validators
-│   ├── http/middleware/built-in/ # request permission-evaluator override (Authup over HTTP)
+│   ├── http/middleware/built-in/ # permission-evaluator factory (Authup over HTTP)
 │   ├── hub/                    # IHubClient impl (messenger-http-kit + SSE wakeup)
 │   ├── crypto/                 # ICryptoService impl (@privateaim/kit crypto/message)
 │   ├── core/                   # IParticipantResolver impl (server-core)

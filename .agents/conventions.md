@@ -82,10 +82,6 @@ re-vendor Hub kits). Bump the pinned versions when the Hub publishes new contrac
 in particular `@privateaim/messenger-kit` / `@privateaim/messenger-http-kit` for the messenger
 wire contracts.
 
-Upstream: PrivateAIM/hub#2128 (tracked in #58). The root `package.json` `overrides` pins
-`@privateaim/kit` and `@privateaim/core-kit` because the published messenger kits still peer on
-0.20.x; removing it before they are re-released breaks `npm install` (ERESOLVE).
-
 ## DI Modules
 
 Each DI module lives in `app/modules/<name>/` with `constants.ts` (TypedToken keys),

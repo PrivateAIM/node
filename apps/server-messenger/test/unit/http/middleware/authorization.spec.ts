@@ -7,6 +7,7 @@
 
 import { Client } from '@authup/core-http-kit';
 import { PermissionName } from '@privateaim/kit';
+import type { AuthorizationMiddlewareRegistrationOptions } from '@privateaim/server-http-kit';
 import {
     mountAuthorizationMiddleware,
     mountErrorMiddleware,
@@ -15,47 +16,81 @@ import {
 } from '@privateaim/server-http-kit';
 import { App, defineCoreHandler } from 'routup';
 import { describe, expect, it } from 'vitest';
-import type { AuthorizationMiddlewareTokenVerifier } from '../../../../src/adapters/http/middleware/index.ts';
-import {
-    mountPermissionChecker,
-    withoutAuthorizationCatalog,
-    withoutIntrospectionPermissions,
-} from '../../../../src/adapters/http/middleware/index.ts';
+import { createPermissionEvaluatorFactory } from '../../../../src/adapters/http/middleware/index.ts';
 import { FakePermissionCheckGateway } from '../../adapters/authz/fake-permission-gateway.ts';
 
-/**
- * A verifier answering a `global`-scope client token that carries introspection grants:
- * the case where an empty catalog alone would fail evaluator construction.
- */
-const verifier: AuthorizationMiddlewareTokenVerifier = {
-    verify: async () => ({
-        sub: 'client-analysis',
-        sub_kind: 'client',
-        realm_id: 'realm-1',
-        realm_name: 'master',
-        scope: 'global',
-        permissions: [{ name: PermissionName.ANALYSIS_SELF_MESSAGE_BROKER_USE, realm_id: 'realm-1' }],
-    }),
-};
+type TokenVerifier = AuthorizationMiddlewareRegistrationOptions['tokenVerifier'];
 
 /**
- * A real Authup client pointing at a closed port: reading the authorization catalog
- * fails, as it does for a node client without catalog read access.
+ * A verifier answering a token whose introspection data carries the capability among its
+ * grants: the evaluator must ignore them and ask the gateway.
  */
-function createUnreachableClient() {
-    return new Client({ baseURL: 'http://127.0.0.1:1/' });
+function createVerifier(subKind: 'client' | 'user', subject: string | null = 'subject-1'): TokenVerifier {
+    return {
+        verify: async () => ({
+            sub: subject ?? undefined,
+            sub_kind: subKind,
+            realm_id: 'realm-1',
+            realm_name: 'master',
+            scope: 'global',
+            permissions: [{ name: PermissionName.ANALYSIS_SELF_MESSAGE_BROKER_USE, realm_id: 'realm-1' }],
+        }),
+    };
 }
 
-function createApp(options: { shim: boolean }) {
+/**
+ * A real Authup client whose catalog read fails and is counted, as it does for a node
+ * client without catalog read access.
+ */
+function createUnreadableCatalogClient() {
+    const client = new Client({ baseURL: 'http://127.0.0.1:1/' });
+    const state = { catalogReads: 0 };
+
+    client.authorization.get = async () => {
+        state.catalogReads += 1;
+
+        throw new Error('catalog is not readable');
+    };
+
+    return { client, state };
+}
+
+function createApp(subKind: 'client' | 'user' = 'client', subject: string | null = 'subject-1') {
     const gateway = new FakePermissionCheckGateway();
-    const client = createUnreachableClient();
+    const { client, state } = createUnreadableCatalogClient();
     const app = new App();
 
     mountAuthorizationMiddleware(app, {
-        authupClient: options.shim ? withoutAuthorizationCatalog(client) : client,
-        tokenVerifier: options.shim ? withoutIntrospectionPermissions(verifier) : verifier,
+        authupClient: client,
+        tokenVerifier: createVerifier(subKind, subject),
+        permissionEvaluator: createPermissionEvaluatorFactory(gateway),
     });
-    mountPermissionChecker(app, gateway);
+
+    app.get('/check', defineCoreHandler(async (event) => {
+        await useRequestPermissionEvaluator(event)
+            .evaluate({ name: PermissionName.ANALYSIS_SELF_MESSAGE_BROKER_USE });
+
+        return { id: useRequestIdentity(event)?.id };
+    }));
+
+    mountErrorMiddleware(app);
+
+    return {
+        app,
+        gateway,
+        state,
+    };
+}
+
+function createFactoryOnlyApp() {
+    const gateway = new FakePermissionCheckGateway();
+    const app = new App();
+
+    // as in production: no Authup client, the factory alone decides capabilities
+    mountAuthorizationMiddleware(app, {
+        tokenVerifier: createVerifier('client'),
+        permissionEvaluator: createPermissionEvaluatorFactory(gateway),
+    });
 
     app.get('/check', defineCoreHandler(async (event) => {
         await useRequestPermissionEvaluator(event)
@@ -73,29 +108,25 @@ function request(app: App) {
     return app.fetch(new Request('http://localhost/check', { headers: { authorization: 'Bearer a.b.c' } }));
 }
 
-describe('adapters/http/middleware/built-in/authorization', () => {
-    it('fails every authenticated request without the shim when the catalog is unreadable', async () => {
-        const { app, gateway } = createApp({ shim: false });
-
-        const response = await request(app);
-
-        expect(response.status).not.toBe(200);
-        expect(gateway.calls).toHaveLength(0);
-    });
-
+describe('adapters/http/middleware/built-in/permission-evaluator', () => {
     it('authenticates without reading the catalog and evaluates the capability over HTTP', async () => {
-        const { app, gateway } = createApp({ shim: true });
+        const {
+            app,
+            gateway,
+            state,
+        } = createApp();
 
         const response = await request(app);
 
         expect(response.status).toBe(200);
-        expect(await response.json()).toEqual({ id: 'client-analysis' });
+        expect(await response.json()).toEqual({ id: 'subject-1' });
+        expect(state.catalogReads).toBe(0);
         expect(gateway.calls.map((call) => call.permission))
             .toEqual([PermissionName.ANALYSIS_SELF_MESSAGE_BROKER_USE]);
     });
 
-    it('still denies when the HTTP capability check denies', async () => {
-        const { app, gateway } = createApp({ shim: true });
+    it('denies when the HTTP check denies, although the token data carries the grant', async () => {
+        const { app, gateway } = createApp();
 
         gateway.result = false;
 
@@ -104,19 +135,56 @@ describe('adapters/http/middleware/built-in/authorization', () => {
         expect(response.status).toBe(403);
     });
 
-    it('drops only the introspection grants from the verified token data', async () => {
-        const data = await withoutIntrospectionPermissions(verifier).verify('a.b.c');
+    it('asks the gateway about a client caller with its client id', async () => {
+        const { app, gateway } = createApp();
 
-        expect(data.permissions).toEqual([]);
-        expect(data.sub).toBe('client-analysis');
-        expect(data.scope).toBe('global');
+        await request(app);
+
+        expect(gateway.calls.map((call) => call.identity)).toEqual([{
+            id: 'subject-1',
+            type: 'client',
+            clientId: 'subject-1',
+            realmId: 'realm-1',
+            realmName: 'master',
+        }]);
     });
 
-    it('answers an empty catalog and keeps the rest of the client', async () => {
-        const client = createUnreachableClient();
-        const shim = withoutAuthorizationCatalog(client);
+    it('asks the gateway about a user caller without a client id', async () => {
+        const { app, gateway } = createApp('user');
 
-        await expect(shim.authorization.get()).resolves.toEqual({ policies: {}, permissions: [] });
-        expect(shim.permission).toBe(client.permission);
+        await request(app);
+
+        expect(gateway.calls.map((call) => call.identity)).toEqual([{
+            id: 'subject-1',
+            type: 'user',
+            clientId: null,
+            realmId: 'realm-1',
+            realmName: 'master',
+        }]);
+    });
+
+    it('authenticates without an Authup client and lets the gateway decide the capability', async () => {
+        const { app, gateway } = createFactoryOnlyApp();
+
+        const allowed = await request(app);
+
+        expect(allowed.status).toBe(200);
+        expect(await allowed.json()).toEqual({ id: 'subject-1' });
+
+        gateway.result = false;
+
+        const denied = await request(app);
+
+        expect(denied.status).toBe(403);
+        expect(gateway.calls).toHaveLength(2);
+    });
+
+    it('refuses token data without a subject and asks the gateway nothing', async () => {
+        const { app, gateway } = createApp('client', null);
+
+        const response = await request(app);
+
+        expect(response.status).toBe(401);
+        expect(gateway.calls).toHaveLength(0);
     });
 });

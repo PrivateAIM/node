@@ -49,10 +49,9 @@ deliver → ack batch step in `core/inbound`, run by the `inbound-delivery` hubw
 - **Capability:** every analysis-scoped route asserts `ANALYSIS_SELF_MESSAGE_BROKER_USE`
   via the request permission evaluator, evaluated against Authup over HTTP
   (`IPermissionCheckGateway` → Authup permission-check endpoint, short-TTL cached) — **not**
-  from token introspection permissions. Because the evaluator is replaced, the authorization
-  middleware gets an empty-catalog client and grant-free token data
-  (`adapters/http/middleware/built-in/authorization.ts`, PrivateAIM/hub#2131); without them every
-  authenticated request needs the node client to read Authup's authorization catalog.
+  from token introspection permissions. The authorization middleware gets a `permissionEvaluator` factory over the HTTP gateway
+  (`adapters/http/middleware/built-in/permission-evaluator.ts`, PrivateAIM/hub#2131), so it reads
+  no catalog and ignores token grants.
 - **Analysis scope:** `assertClientOwnsAnalysis` requires the caller's client to own the
   analysis (server-core `analysis → client` lookup). One dedicated Authup client per
   analysis, so a client match is exact analysis-level isolation. The Hub knows nothing of

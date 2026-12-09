@@ -5,6 +5,4 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-export * from './authorization.ts';
-export * from './permission-checker.ts';
-export * from './types.ts';
+export * from './permission-evaluator.ts';

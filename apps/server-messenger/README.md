@@ -91,7 +91,8 @@ The surface is kept compatible with the FLAME `flamesdk` (verified against
 `message` is an opaque JSON payload relayed verbatim — the SDK round-trips its own envelope
 (`meta.id`, `sender`, …) inside it; the messenger never mints ids or wraps the payload. Inbound
 delivery is **webhook-push only** (no pull endpoint). Request bodies must be JSON (`415`
-otherwise) and are validated with validup + zod.
+otherwise) and are validated with validup + zod. Request bodies over 1 MiB are rejected with
+`413`; the Hub's own per-message limit is lower (see PrivateAIM/hub#68).
 
 ## Configuration
 
@@ -130,7 +131,7 @@ src/
 │   └── inbound/       #   inbound batch (decrypt → deliver → ack)
 ├── components/        # hubwire components (inbound-delivery)
 ├── adapters/          # external implementations
-│   ├── http/          #   routup controllers + permission-checker middleware (middleware/built-in)
+│   ├── http/          #   routup controllers + permission-evaluator factory (middleware/built-in)
 │   ├── hub/           #   HubClient + reconnecting SSE wakeup source
 │   ├── crypto/        #   CryptoService over @privateaim/kit
 │   ├── core/          #   server-core participant resolver
