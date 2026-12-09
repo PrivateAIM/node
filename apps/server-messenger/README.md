@@ -130,7 +130,7 @@ src/
 │   └── inbound/       #   inbound batch (decrypt → deliver → ack)
 ├── components/        # hubwire components (inbound-delivery)
 ├── adapters/          # external implementations
-│   ├── http/          #   routup controllers + permission-checker middleware (middleware/built-in)
+│   ├── http/          #   routup controllers + permission-evaluator factory (middleware/built-in)
 │   ├── hub/           #   HubClient + reconnecting SSE wakeup source
 │   ├── crypto/        #   CryptoService over @privateaim/kit
 │   ├── core/          #   server-core participant resolver

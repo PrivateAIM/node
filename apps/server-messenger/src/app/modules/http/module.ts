@@ -26,11 +26,7 @@ import {
     mountMiddlewares,
 } from '@privateaim/server-http-kit';
 import { AuthupPermissionGateway } from '../../../adapters/authz/index.ts';
-import {
-    mountPermissionChecker,
-    withoutAuthorizationCatalog,
-    withoutIntrospectionPermissions,
-} from '../../../adapters/http/middleware/index.ts';
+import { createPermissionEvaluatorFactory } from '../../../adapters/http/middleware/index.ts';
 import { ConfigInjectionKey } from '../config/constants.ts';
 import { createControllers } from './controller.ts';
 import type { HTTPServer } from './types.ts';
@@ -91,7 +87,7 @@ export class HTTPModule implements IModule {
 
         this.disposeTokenCache = tokenCache.dispose;
 
-        // Capabilities evaluate against Authup over HTTP (permission-evaluator override below),
+        // Capabilities evaluate against Authup over HTTP (permission-evaluator factory below),
         // not against the authorization catalog. Skipped in tests, where no Authup client is
         // reachable.
         const overrideEvaluator = authupResult.success && !isTestEnvironment;
@@ -106,15 +102,6 @@ export class HTTPModule implements IModule {
             cache: tokenCache.cache,
         });
 
-        let authupClient = authupResult.success ? authupResult.data : undefined;
-
-        if (overrideEvaluator && authupClient) {
-            // the middleware's own evaluator is replaced, so it must not need the catalog
-            authupClient = withoutAuthorizationCatalog(authupClient);
-        }
-
-        // controllers are mounted separately (below) so the permission-evaluator override
-        // can sit between the authorization middleware and the controllers.
         mountMiddlewares(app, {
             basic: true,
             cors: true,
@@ -122,21 +109,22 @@ export class HTTPModule implements IModule {
             // with a trustProxy that cannot be forged (false, a hop count or an allowlist)
             // this also caps failed authentications per address before introspection
             rateLimit: isTestEnvironment ? false : { trustProxy: config.trustProxy },
-            authorization: {
-                authupClient,
-                redisClient: redisResult.success ? redisResult.data : undefined,
-                tokenVerifier: overrideEvaluator ?
-                    withoutIntrospectionPermissions(tokenVerifier) :
+            // with an evaluator factory the middleware reads no catalog and needs no client
+            authorization: overrideEvaluator && authupResult.success ?
+                {
+                    redisClient: redisResult.success ? redisResult.data : undefined,
                     tokenVerifier,
-            },
+                    permissionEvaluator: createPermissionEvaluatorFactory(
+                        new AuthupPermissionGateway({ client: authupResult.data }),
+                    ),
+                } :
+                {
+                    authupClient: authupResult.success ? authupResult.data : undefined,
+                    redisClient: redisResult.success ? redisResult.data : undefined,
+                    tokenVerifier,
+                },
             swagger: false,
         });
-
-        if (overrideEvaluator && authupResult.success) {
-            const gateway = new AuthupPermissionGateway({ client: authupResult.data });
-
-            mountPermissionChecker(app, gateway);
-        }
 
         mountDecoratorsMiddleware(app, { controllers });
 
