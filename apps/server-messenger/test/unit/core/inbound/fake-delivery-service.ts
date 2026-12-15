@@ -18,9 +18,16 @@ export class FakeDeliveryService implements IDeliveryService {
 
     register = async (): Promise<void> => {};
 
+    /** analyses whose container has not subscribed */
+    unsubscribed = new Set<string>();
+
     unregister = async (): Promise<void> => {};
 
-    list = async (): Promise<WebhookSubscription[]> => [];
+    unregisterAll = async (): Promise<void> => {};
+
+    list = async (analysisId: string): Promise<WebhookSubscription[]> => (
+        this.unsubscribed.has(analysisId) ? [] : [{ analysisId, webhookUrl: 'http://analysis/webhook' }]
+    );
 
     deliver = async (analysisId: string, message: unknown): Promise<void> => {
         if (this.failAnalyses.has(analysisId)) {

@@ -135,31 +135,14 @@ describe('adapters/http/middleware/built-in/permission-evaluator', () => {
         expect(response.status).toBe(403);
     });
 
-    it('asks the gateway about a client caller with its client id', async () => {
+    it('asks the gateway with the token of the request', async () => {
         const { app, gateway } = createApp();
 
         await request(app);
 
-        expect(gateway.calls.map((call) => call.identity)).toEqual([{
-            id: 'subject-1',
-            type: 'client',
-            clientId: 'subject-1',
-            realmId: 'realm-1',
-            realmName: 'master',
-        }]);
-    });
-
-    it('asks the gateway about a user caller without a client id', async () => {
-        const { app, gateway } = createApp('user');
-
-        await request(app);
-
-        expect(gateway.calls.map((call) => call.identity)).toEqual([{
-            id: 'subject-1',
-            type: 'user',
-            clientId: null,
-            realmId: 'realm-1',
-            realmName: 'master',
+        expect(gateway.calls).toEqual([{
+            permission: PermissionName.ANALYSIS_SELF_MESSAGE_BROKER_USE,
+            token: 'a.b.c',
         }]);
     });
 

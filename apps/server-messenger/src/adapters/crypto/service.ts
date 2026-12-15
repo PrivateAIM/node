@@ -16,20 +16,21 @@ import {
 import type { MessageSealInput } from '@privateaim/kit';
 import { LRUCache } from 'lru-cache';
 import type { ICryptoService } from '../../core/crypto/index.ts';
+import { parseNodePrivateKey } from './private-key.ts';
 
 const ECDH_PARAMS = { name: 'ECDH', namedCurve: 'P-256' } as const;
 
 const DEFAULT_PUBLIC_KEY_CACHE_MAX = 1024;
 
 type CryptoServiceContext = {
-    privateKey?: string, // hex-encoded PKCS#8 PEM (config.nodePrivateKey, OPTIONAL)
+    privateKey?: string, // PEM or hex-encoded PEM (config.nodePrivateKey, OPTIONAL)
     publicKeyCacheMax?: number, // max imported peer keys to retain (LRU); default 1024
 };
 
 /**
  * End-to-end crypto adapter backed by `@privateaim/kit`.
  *
- * Holds the node's single ECDH private key (hex-encoded PKCS#8 PEM, supplied by
+ * Holds the node's single ECDH private key (PEM or hex-encoded PEM, supplied by
  * the operator via `config.nodePrivateKey`, lazily imported once and cached).
  * Peer ECDH public keys arrive hex-encoded SPKI PEM and are imported with EMPTY
  * usages and cached by their hex string. `seal` / `open` delegate to the kit's
@@ -59,19 +60,13 @@ export class CryptoService implements ICryptoService {
             return this.privateKeyPromise;
         }
 
-        const hex = this.privateKey;
-
-        if (!hex) {
+        if (!this.privateKey) {
             throw new Error('Node private key is not configured (NODE_PRIVATE_KEY is missing).');
-        }
-
-        if (!isHex(hex)) {
-            throw new Error('Node private key is not a valid hex-encoded PEM string.');
         }
 
         // Cache the in-flight import, but evict a rejected result so a corrected
         // key can be retried rather than failing forever.
-        const promise = importAsymmetricPrivateKey(hexToUTF8(hex), ECDH_PARAMS);
+        const promise = importAsymmetricPrivateKey(parseNodePrivateKey(this.privateKey), ECDH_PARAMS);
 
         promise.catch(() => {
             if (this.privateKeyPromise === promise) {

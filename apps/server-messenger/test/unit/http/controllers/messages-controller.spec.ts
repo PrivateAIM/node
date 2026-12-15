@@ -48,6 +48,7 @@ const OWNER: RequestIdentity = {
 const noopDelivery: IDeliveryService = {
     register: async () => {},
     unregister: async () => {},
+    unregisterAll: async () => {},
     list: async () => [],
     deliver: async () => {},
 };

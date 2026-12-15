@@ -50,3 +50,6 @@ dist
 # Local agent working docs
 .agents/plans
 .claude/settings.local.json
+
+# SQLite files of a locally started service
+writable

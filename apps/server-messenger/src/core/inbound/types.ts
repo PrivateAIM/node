@@ -22,6 +22,8 @@ export type InboundDeliveryDeps = {
 
 /** Tunables for the inbound batch processor. */
 export type InboundBatchOptions = {
-    /** transient-failure attempts before a message is dead-lettered (acked to drop) (default 5) */
-    maxAttempts?: number
+    /** transient-failure attempts before a message is dead-lettered (acked to drop) (default 10) */
+    maxAttempts?: number,
+    /** Clock, in epoch milliseconds (default `Date.now`). */
+    now?: () => number
 };

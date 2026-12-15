@@ -7,6 +7,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
+import { MESSAGE_MAX_BYTES } from '../../../../src/core/messaging/index.ts';
 import {
     CryptoAsymmetricAlgorithm,
     exportAsymmetricPrivateKey,
@@ -80,6 +81,13 @@ describe('adapters/crypto/service', () => {
         expect(frame.length).toBeGreaterThan(0);
         expect(opened).toBeInstanceOf(Uint8Array);
         expect(new TextDecoder().decode(opened)).toBe(plaintext);
+    });
+
+    it('seals the largest accepted message within the Hub limit, and one block more beyond it', async () => {
+        const { bPubHex, serviceA } = await setup();
+
+        expect((await serviceA.seal('x'.repeat(MESSAGE_MAX_BYTES), bPubHex)).length).toBeLessThanOrEqual(65_535);
+        expect((await serviceA.seal('x'.repeat(MESSAGE_MAX_BYTES + 1), bPubHex)).length).toBeGreaterThan(65_535);
     });
 
     it('round-trips with raw bytes input', async () => {

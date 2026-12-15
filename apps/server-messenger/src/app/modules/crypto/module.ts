@@ -7,7 +7,7 @@
 
 import type { IContainer } from 'eldin';
 import type { IModule } from 'orkos';
-import { CryptoService } from '../../../adapters/crypto/index.ts';
+import { CryptoService, parseNodePrivateKey } from '../../../adapters/crypto/index.ts';
 import { ConfigInjectionKey } from '../config/constants.ts';
 import { CryptoInjectionKey } from './constants.ts';
 
@@ -22,6 +22,11 @@ export class CryptoModule implements IModule {
     async setup(container: IContainer): Promise<void> {
         const config = container.resolve(ConfigInjectionKey);
 
-        container.register(CryptoInjectionKey, { useValue: new CryptoService({ privateKey: config.nodePrivateKey }) });
+        container.register(CryptoInjectionKey, {
+            useValue: new CryptoService({
+                // parsed here so that an unusable key fails the startup, not the first message
+                privateKey: config.nodePrivateKey ? parseNodePrivateKey(config.nodePrivateKey) : undefined,
+            }),
+        });
     }
 }

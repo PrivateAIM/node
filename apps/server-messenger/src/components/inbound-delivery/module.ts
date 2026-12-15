@@ -10,9 +10,16 @@ import type { IScheduledComponent, IntervalComponentHandlerContext, IntervalResu
 import { defineIntervalComponent } from 'hubwire';
 import type { InboundDeliveryComponentContext, InboundDeliveryPhase } from './types.ts';
 
-const DEFAULT_PULL_LIMIT = 50;
+/**
+ * The Hub's maximum. A pull always answers the oldest messages first and has no cursor, so
+ * this many messages waiting for a subscriber or a retry hide the ones behind them.
+ */
+const DEFAULT_PULL_LIMIT = 100;
 const DEFAULT_WAIT_MS = 20_000;
 const DEFAULT_ERROR_BACKOFF_MS = 1_000;
+
+/** Without a wakeup stream a new message is found by the next pass, so it must not be far off. */
+const MAX_RETRY_WAIT_MS = 5_000;
 
 /**
  * The next pass right after a successful one (hubwire needs a positive delay).
@@ -65,7 +72,15 @@ export function createInboundDeliveryComponent(ctx: InboundDeliveryComponentCont
             phase = 'processing';
 
             if (messages.length > 0) {
-                await ctx.processor.processBatch(messages);
+                const acked = await ctx.processor.processBatch(messages);
+
+                // Only held messages are left, and the Hub answers them without parking the
+                // pull: wait until one is due. A new message wakes the loop up before that.
+                if (acked.length === 0) {
+                    const retryDelay = ctx.processor.getRetryDelay(messages);
+
+                    return { delayMs: Math.max(NEXT_PASS_DELAY_MS, Math.min(retryDelay, MAX_RETRY_WAIT_MS)) };
+                }
             }
 
             return { delayMs: NEXT_PASS_DELAY_MS };

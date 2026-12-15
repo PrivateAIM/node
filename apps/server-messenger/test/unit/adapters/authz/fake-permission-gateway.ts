@@ -5,7 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { CallerIdentity, IPermissionCheckGateway } from '../../../../src/core/authz/index.ts';
+import type { IPermissionCheckGateway } from '../../../../src/core/authz/index.ts';
 
 /**
  * In-memory `IPermissionCheckGateway` that records every lookup and returns a
@@ -13,15 +13,15 @@ import type { CallerIdentity, IPermissionCheckGateway } from '../../../../src/co
  * the permission provider is testable without a live Authup server.
  */
 export class FakePermissionCheckGateway implements IPermissionCheckGateway {
-    calls: { permission: string, identity: CallerIdentity }[] = [];
+    calls: { permission: string, token: string }[] = [];
 
     result = true;
 
     /** When set, the next `holds` rejects with this error. */
     error: Error | undefined;
 
-    holds = async (permission: string, identity: CallerIdentity): Promise<boolean> => {
-        this.calls.push({ permission, identity });
+    holds = async (permission: string, token: string): Promise<boolean> => {
+        this.calls.push({ permission, token });
 
         if (this.error) {
             throw this.error;

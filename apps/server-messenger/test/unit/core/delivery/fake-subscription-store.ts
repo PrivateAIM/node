@@ -1,0 +1,26 @@
+/*
+ * Copyright (c) 2026.
+ * Author Peter Placzek (tada5hi)
+ * For the full copyright and license information,
+ * view the LICENSE file that was distributed with this source code.
+ */
+
+import type { IWebhookSubscriptionStore, WebhookSubscription } from '../../../../src/core/delivery/index.ts';
+
+export class FakeSubscriptionStore implements IWebhookSubscriptionStore {
+    entries: WebhookSubscription[] = [];
+
+    add = async (entry: WebhookSubscription) => {
+        this.entries.push(entry);
+    };
+
+    remove = async (analysisId: string, webhookUrl: string) => {
+        this.entries = this.entries.filter((entry) => entry.analysisId !== analysisId || entry.webhookUrl !== webhookUrl);
+    };
+
+    removeAll = async (analysisId: string) => {
+        this.entries = this.entries.filter((entry) => entry.analysisId !== analysisId);
+    };
+
+    findMany = async (analysisId: string) => this.entries.filter((entry) => entry.analysisId === analysisId);
+}
