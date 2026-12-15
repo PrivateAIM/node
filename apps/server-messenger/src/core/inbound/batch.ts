@@ -284,11 +284,7 @@ export class InboundBatchProcessor {
             throw new InboundProcessingError('message carries no ciphertext payload', { outcome: 'drop' });
         }
 
-        const stoppedAt = await this.deps.delivery.getStoppedAt(analysisId);
-
-        if (stoppedAt && new Date(message.createdAt) <= stoppedAt) {
-            throw new InboundProcessingError('message was sent before the analysis stopped on this node', { outcome: 'drop' });
-        }
+        await this.assertNotStopped(analysisId, message);
 
         // before any remote call: a stopped analysis may leave many messages waiting
         const subscriptions = await this.deps.delivery.list(analysisId);
@@ -299,6 +295,9 @@ export class InboundBatchProcessor {
 
         const payload = await this.open(analysisId, message.senderId, message.data);
 
+        // again: the analysis may have stopped, and its next run subscribed, during the lookup
+        await this.assertNotStopped(analysisId, message);
+
         try {
             await this.deps.delivery.deliver(analysisId, payload);
         } catch (error) {
@@ -307,6 +306,14 @@ export class InboundBatchProcessor {
             }
 
             throw new InboundProcessingError('failed to deliver message to the analysis webhooks', { outcome: 'retry', cause: error });
+        }
+    }
+
+    protected async assertNotStopped(analysisId: string, message: Message): Promise<void> {
+        const stoppedAt = await this.deps.delivery.getStoppedAt(analysisId);
+
+        if (stoppedAt && new Date(message.createdAt) <= stoppedAt) {
+            throw new InboundProcessingError('message was sent before the analysis stopped on this node', { outcome: 'drop' });
         }
     }
 

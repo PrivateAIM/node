@@ -343,4 +343,29 @@ describe('core/inbound/batch', () => {
         ])).toEqual(['later']);
         expect(delivery.delivered).toHaveLength(1);
     });
+
+    it('drops a message whose analysis stops and restarts while its sender is looked up', async () => {
+        const {
+            delivery, 
+            processor, 
+            resolver, 
+        } = setup();
+        const lookup = Promise.withResolvers<void>();
+        const { resolve } = resolver;
+
+        resolver.resolve = async (...args) => {
+            await lookup.promise;
+
+            return resolve(...args);
+        };
+
+        const batch = processor.processBatch([inboundMessage()]);
+
+        // the next run has subscribed already: the fake lists a subscription
+        delivery.stops.set('a1', new Date('2026-01-01T12:00:00.000Z'));
+        lookup.resolve();
+
+        expect(await batch).toEqual(['msg-1']);
+        expect(delivery.delivered).toEqual([]);
+    });
 });
