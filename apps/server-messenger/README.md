@@ -13,7 +13,7 @@
 
 <p align="center">
   <a href="https://github.com/PrivateAIM/node/actions/workflows/main.yml"><img src="https://github.com/PrivateAIM/node/actions/workflows/main.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/node-%E2%89%A524-3c873a?logo=node.js&logoColor=fff" alt="node >=24">
+  <img src="https://img.shields.io/badge/node-%E2%89%A526-3c873a?logo=node.js&logoColor=fff" alt="node >=26">
   <a href="https://github.com/PrivateAIM/node/blob/master/LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license"></a>
 </p>
 
@@ -31,7 +31,7 @@ services for the [PrivateAIM](https://privateaim.net) platform, alongside the ce
 A thin TypeScript service — the successor to the legacy Java `node-message-broker` — that owns only:
 
 1. **Container-facing REST API** — the SDK-compatible surface the FLAME `flamesdk`
-   talks to (auth: node-local Authup JWT, the analysis presents its `KEYCLOAK_TOKEN`).
+   talks to (auth: the analysis presents its Hub Authup token, `KEYCLOAK_TOKEN`).
 2. **End-to-end crypto** — encrypt outbound / decrypt inbound (node-to-node ECDH +
    AES-256-GCM via `@privateaim/kit`'s `crypto/message`; per-message HKDF). The Hub
    only ever sees ciphertext.
@@ -62,15 +62,17 @@ deliver: Messenger ──[open, decrypt]──▶ webhook POST to the analysis c
 - **Inbound** — a payload-free wakeup (or the long-poll fallback) triggers a pull; each
   message's **sender** node key is resolved, the frame is decrypted, and the plaintext is
   fanned out verbatim to the analysis's registered webhooks, then acked (delete-on-ack,
-  at-least-once).
+  at-least-once). A message whose webhook fails is retried with a growing delay and dropped
+  after 10 attempts (about 8.5 minutes). A message for an analysis without a subscription is
+  not dropped: it waits in the Hub until the container subscribes or it expires (24 hours).
 - **Crypto** — node-to-node ECDH (P-256) + per-message HKDF + AES-256-GCM via
   `@privateaim/kit`. `analysisId` is bound into the HKDF `info` on both `seal` and `open`,
   so a relabelled `metadata.analysisId` fails to decrypt rather than mis-routing.
 
 ## HTTP API
 
-The container-facing surface (auth: node-local Authup JWT — the analysis presents its
-`KEYCLOAK_TOKEN`). Every `/analyses/:id/*` route additionally requires the
+The container-facing surface (auth: the Hub Authup token the analysis holds as
+`KEYCLOAK_TOKEN`, verified against the realm's published key). Every `/analyses/:id/*` route additionally requires the
 `ANALYSIS_SELF_MESSAGE_BROKER_USE` capability and that the caller's client owns the analysis.
 The surface is kept compatible with the FLAME `flamesdk` (verified against
 [`python-sdk`](https://github.com/PrivateAIM/python-sdk)).
@@ -84,15 +86,18 @@ The surface is kept compatible with the FLAME `flamesdk` (verified against
 | `POST /analyses/:id/messages/subscriptions` | `{ webhookUrl }` | registered subscription |
 | `GET /analyses/:id/messages/subscriptions` | — | `{ data, meta: { total } }` |
 | `DELETE /analyses/:id/messages/subscriptions` | `{ webhookUrl }` | unregistered |
+| `DELETE /analyses/:id/messages/subscriptions` | none | `204`, every subscription of the analysis removed |
 | `GET /livez` | — | liveness: `200`, or `503` until startup finished (unauthenticated) |
 | `GET /readyz` | — | readiness: `503` until startup finished and from SIGTERM/SIGINT on (unauthenticated) |
 | `GET /healthz` | — | alias of `GET /livez`, kept for existing probes |
+| `GET /actuator/health` | — | `{ "status": "UP" }`, the Java broker's path, until PrivateAIM/node#56 |
 
 `message` is an opaque JSON payload relayed verbatim — the SDK round-trips its own envelope
 (`meta.id`, `sender`, …) inside it; the messenger never mints ids or wraps the payload. Inbound
 delivery is **webhook-push only** (no pull endpoint). Request bodies must be JSON (`415`
-otherwise) and are validated with validup + zod. Request bodies over 1 MiB are rejected with
-`413`; the Hub's own per-message limit is lower (see PrivateAIM/hub#68).
+otherwise) and are validated with validup + zod. A `message` over 49089 bytes of
+JSON is rejected with `413` before anything is sent: sealed and encoded it would exceed the
+Hub's limit. Exchange larger data through the storage service (`send_intermediate_data`).
 
 ## Configuration
 
@@ -101,13 +106,24 @@ otherwise) and are validated with validup + zod. Request bodies over 1 MiB are r
 | `PORT`              | `3000`                      | HTTP listen port (a malformed value fails startup)   |
 | `TRUST_PROXY`       | `true`                      | Trusted `X-Forwarded-For` hops: `true`, `false`, a hop count or a comma-separated IP/CIDR allowlist. A hop count or allowlist also turns on the per-address failed-authentication limiter |
 | `SHUTDOWN_DELAY`    | `0`                         | Seconds to keep serving after SIGTERM while `GET /readyz` answers `503` (drain); teardown is then bounded to 30 s |
-| `AUTHUP_URL`        | `http://127.0.0.1:3010/`    | Node-local Authup (verifies inbound container JWTs)  |
+| `AUTHUP_URL`        | `http://127.0.0.1:3010/`    | The Hub's Authup: verifies container tokens, issues the node client's token|
 | `HUB_URL`           | `http://127.0.0.1:3000/`    | Hub messenger base URL (durable mailbox)        |
 | `CORE_URL`          | `http://127.0.0.1:3001/`    | server-core base URL (participants + analysis creds) |
 | `CLIENT_ID`         | `system`                    | Node client id (outbound `client_credentials`)       |
 | `CLIENT_SECRET`     | `start123`                  | Node client secret                                   |
 | `REALM`             | `master`                    | Node client realm                                    |
-| `NODE_PRIVATE_KEY`  | —                           | Operator-held ECDH private key (hex PEM/SPKI)        |
+| `NODE_PRIVATE_KEY`  | —                           | Operator-held P-256 private key: PEM, or PEM encoded as hex. Any other key fails the startup |
+| `WRITABLE_DIRECTORY_PATH` | `writable`           | Directory of the SQLite file with the webhook subscriptions; must survive a restart |
+| `HTTP_PROXY`, `HTTPS_PROXY` | —                  | Proxy for requests to the Hub, server-core and Authup. Webhooks never use it |
+| `NO_PROXY`          | —                           | Hosts requested directly: names, `.suffix`, `*.suffix`, addresses, comma-separated |
+| `NODE_EXTRA_CA_CERTS` | —                         | PEM file with additional trusted CAs. Certificates are always verified |
+
+## Container image
+
+`ghcr.io/privateaim/node` holds every app of this repository; `messenger cli start` is the
+default command. It runs as uid and gid 1000 and writes only to `/data`
+(`WRITABLE_DIRECTORY_PATH`), which needs a volume. Run one replica: the subscriptions live in
+that volume. Switching a site from the Java broker: [cutover runbook](../../docs/cutover-runbook.md).
 
 ## Scripts
 
@@ -124,7 +140,7 @@ src/
 ├── core/              # ports + domain logic (no infra imports)
 │   ├── hub/           #   IHubClient — send / pull / ack / onWakeup
 │   ├── crypto/        #   ICryptoService — seal / open
-│   ├── delivery/      #   IDeliveryService — webhook registry + fan-out
+│   ├── delivery/      #   DeliveryService — fan-out over the subscription store + webhook sender ports
 │   ├── analysis/      #   participant resolver + analysis-scope policy
 │   ├── authz/         #   capability-check gateway port
 │   ├── messaging/     #   outbound send / broadcast orchestration
@@ -136,7 +152,7 @@ src/
 │   ├── crypto/        #   CryptoService over @privateaim/kit
 │   ├── core/          #   server-core participant resolver
 │   ├── authz/         #   Authup permission gateway + provider
-│   └── delivery/      #   in-memory webhook delivery
+│   └── delivery/      #   SQLite subscription store, webhook sender
 └── app/               # orchestration — builder, factory, DI modules
     └── modules/       #   config · hub · crypto · delivery · core-client · components · http
 ```

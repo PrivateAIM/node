@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/node-%E2%89%A524-3c873a?logo=node.js&logoColor=fff" alt="node >=24">
+  <img src="https://img.shields.io/badge/node-%E2%89%A526-3c873a?logo=node.js&logoColor=fff" alt="node >=26">
   <a href="https://conventionalcommits.org"><img src="https://img.shields.io/badge/Conventional%20Commits-1.0.0-FE5196?logo=conventionalcommits&logoColor=fff" alt="Conventional Commits"></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-Apache%202.0-blue.svg" alt="license"></a>
 </p>
@@ -52,7 +52,7 @@ architecture as the Hub backend services.
 
 | Service | Description |
 |---------|-------------|
-| **[server-messenger](apps/server-messenger)** 💬 | Node-side messenger — `flamesdk`-compatible container REST API, node-to-node end-to-end crypto, and local webhook delivery; relays to and pulls from the Hub durable mailbox. Replaces the legacy Java `node-message-broker`. |
+| **[server-messenger](apps/server-messenger)** 💬 | Node-side messenger — `flamesdk`-compatible container REST API, node-to-node end-to-end crypto, and local webhook delivery; relays to and pulls from the Hub durable mailbox. Replaces the legacy Java `node-message-broker` ([cutover runbook](docs/cutover-runbook.md)). |
 
 _Further node-side services may be added here over time; others may remain in their own repositories._
 

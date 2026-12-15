@@ -34,6 +34,8 @@ deliver: Node Messenger ──[decrypt]──▶ webhook POST to the analysis co
 | `IHubClient`             | REST `send`/`pull`/`ack` against the Hub mailbox + SSE wakeup (`onWakeup`)|
 | `ICryptoService`         | `seal`/`open` — node-to-node E2E (ECDH + per-message HKDF + AES-256-GCM)  |
 | `IDeliveryService`       | Webhook-subscription registry + fan-out of decrypted messages            |
+| `IWebhookSubscriptionStore` | Durable subscriptions (SQLite, `node:sqlite`)                          |
+| `IWebhookSender`         | One webhook POST, rejecting unless answered 2xx                           |
 | `IParticipantResolver`   | Resolve analysis node-client participants (+ their public keys) via server-core |
 | `IAnalysisClientLookup`  | Resolve the Authup client that owns an analysis (server-core)            |
 | `IPermissionCheckGateway`| Check the `ANALYSIS_SELF_MESSAGE_BROKER_USE` capability against Authup over HTTP |
@@ -44,20 +46,42 @@ deliver → ack batch step in `core/inbound`, run by the `inbound-delivery` hubw
 
 ### Authorization
 
-- **Inbound (container → node):** node-local Authup JWT (`KEYCLOAK_TOKEN`), verified by
-  the standard `@privateaim/server-http-kit` authorization middleware.
+- **Inbound (container → node):** JWT of the Hub's Authup (`KEYCLOAK_TOKEN`), verified locally
+  against the signing realm's `/jwks` key. Not by introspection: Authup answers it only to a
+  client allowed to introspect, and the node client is not (#66).
 - **Capability:** every analysis-scoped route asserts `ANALYSIS_SELF_MESSAGE_BROKER_USE`
   via the request permission evaluator, evaluated against Authup over HTTP
-  (`IPermissionCheckGateway` → Authup permission-check endpoint, short-TTL cached) — **not**
-  from token introspection permissions. The authorization middleware gets a `permissionEvaluator` factory over the HTTP gateway
+  (`IPermissionCheckGateway` → `POST /permissions/:name/check`, short-TTL cached) with the
+  **caller's own token** — **not** from grants in the token. Rejected: `POST /authorization/check`,
+  which omits grants of realm scope `none`, the scope the Hub gives analysis clients (#66). The authorization middleware gets a `permissionEvaluator` factory over the HTTP gateway
   (`adapters/http/middleware/built-in/permission-evaluator.ts`, PrivateAIM/hub#2131), so it reads
-  no catalog and ignores token grants.
+  no catalog and ignores token grants. `HttpPermissionProvider` asks only for the permissions a
+  route enforces: the kit's rate limiter evaluates every permission name per caller.
 - **Analysis scope:** `assertClientOwnsAnalysis` requires the caller's client to own the
   analysis (server-core `analysis → client` lookup). One dedicated Authup client per
   analysis, so a client match is exact analysis-level isolation. The Hub knows nothing of
   analyses.
 - **Outbound (node → Hub):** the node authenticates as its **node client**
   (`client_credentials`); the Hub authorizes only "authenticated identity may send/pull".
+
+### Delivery
+
+- The Hub answers unacked messages on every pull, oldest first and without parking it. The
+  batch processor therefore skips messages whose retry is not due, and the loop waits when only
+  such messages are left.
+- A message without a subscriber is held, never counted toward the drop limit: peers send
+  before this node's container has subscribed (#60).
+- A subscription is removed only on `ENOTFOUND` of its host, which is named after the analysis
+  run and never returns. Any other failure may be a restart.
+
+### Outbound HTTP
+
+Requests go through a hapic client, never a hand-written `fetch`. Two exceptions, both #64:
+
+- The proxy is Node's own, set process-wide in `cli/proxy.ts`, which hides the variables from
+  hapic: its proxy dispatcher fails on Node 26.
+- Webhooks use `node:http` with their own agents, which bypass that proxy. `NO_PROXY` cannot
+  match `nginx-analysis-<id>-<restart>`.
 
 ### Crypto
 
