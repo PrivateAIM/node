@@ -12,6 +12,9 @@ import type { IWebhookSubscriptionStore, WebhookSubscription } from '../../core/
 
 const FILE_NAME = 'messenger.sqlite';
 
+/** Longer than the Hub keeps a message (24 h), so no message older than the stop is left. */
+const STOP_RETENTION_MS = 48 * 60 * 60 * 1_000;
+
 /**
  * Webhook subscriptions in a SQLite file (`node:sqlite`), opened on construction so that a
  * missing or read-only directory fails the startup instead of the first subscribe.
@@ -32,6 +35,10 @@ export class SqliteSubscriptionStore implements IWebhookSubscriptionStore {
                     analysis_id TEXT NOT NULL,
                     webhook_url TEXT NOT NULL,
                     UNIQUE (analysis_id, webhook_url)
+                );
+                CREATE TABLE IF NOT EXISTS analysis_stops (
+                    analysis_id TEXT PRIMARY KEY,
+                    stopped_at INTEGER NOT NULL
                 )
             `);
             // the schema version; the write also fails on a read-only file, which CREATE TABLE
@@ -54,10 +61,25 @@ export class SqliteSubscriptionStore implements IWebhookSubscriptionStore {
             .run(analysisId, webhookUrl);
     }
 
-    async removeAll(analysisId: string): Promise<void> {
+    async removeAll(analysisId: string, stoppedAt: Date): Promise<void> {
+        // the stop first: a failure in between leaves a subscription, not an unnoticed stop
+        this.database
+            .prepare('INSERT OR REPLACE INTO analysis_stops (analysis_id, stopped_at) VALUES (?, ?)')
+            .run(analysisId, stoppedAt.getTime());
+        this.database
+            .prepare('DELETE FROM analysis_stops WHERE stopped_at < ?')
+            .run(stoppedAt.getTime() - STOP_RETENTION_MS);
         this.database
             .prepare('DELETE FROM webhook_subscriptions WHERE analysis_id = ?')
             .run(analysisId);
+    }
+
+    async findStoppedAt(analysisId: string): Promise<Date | undefined> {
+        const row = this.database
+            .prepare('SELECT stopped_at FROM analysis_stops WHERE analysis_id = ?')
+            .get(analysisId);
+
+        return row ? new Date(Number(row.stopped_at)) : undefined;
     }
 
     async findMany(analysisId: string): Promise<WebhookSubscription[]> {

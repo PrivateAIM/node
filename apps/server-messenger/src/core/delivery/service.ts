@@ -57,7 +57,11 @@ export class DeliveryService implements IDeliveryService {
     }
 
     unregisterAll(analysisId: string): Promise<void> {
-        return this.store.removeAll(analysisId);
+        return this.store.removeAll(analysisId, new Date());
+    }
+
+    getStoppedAt(analysisId: string): Promise<Date | undefined> {
+        return this.store.findStoppedAt(analysisId);
     }
 
     list(analysisId: string): Promise<WebhookSubscription[]> {

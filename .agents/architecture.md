@@ -75,7 +75,9 @@ deliver → ack batch step in `core/inbound`, run by the `inbound-delivery` hubw
   webhook holds up its own analysis only.
 - A wakeup never aborts a pull: the Hub ends a parked one itself, and frequent wakeups would
   keep every pull from finishing.
-- A subscription is removed only on `ENOTFOUND` of its host, which is named after the analysis
+- The body-less `DELETE` is the orchestrator's stop signal. Messages created before it are dropped,
+  so a restarted analysis never reads those of the stopped run.
+- Otherwise a subscription is removed only on `ENOTFOUND` of its host, which is named after the analysis
   run and never returns. Any other failure may be a restart.
 
 ### Outbound HTTP

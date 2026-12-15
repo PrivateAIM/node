@@ -200,6 +200,24 @@ describe('two nodes exchanging messages', () => {
         await vi.waitFor(() => expect(b.container.received).toEqual(['early']), { timeout: 5_000 });
     });
 
+    it('keeps messages for a stopped run from the next run', async () => {
+        const restarted = { recipients: [b.id], message: 'for the next run' };
+
+        await subscribe(b);
+        b.container.status = 500;
+        await a.request('POST', messages, { recipients: [b.id], message: 'for the stopped run' });
+        await vi.waitFor(() => expect(b.container.attempts).toBe(1));
+
+        expect((await b.request('DELETE', subscriptions)).status).toBe(204);
+        b.container.status = 200;
+        await subscribe(b);
+        await a.request('POST', messages, restarted);
+
+        await vi.waitFor(() => expect(b.container.received).toEqual([restarted.message]), { timeout: 5_000 });
+        await vi.waitFor(() => expect(platform.mailbox).toEqual([]), { timeout: 5_000 });
+        expect(b.container.received).toEqual([restarted.message]);
+    });
+
     it('retries a webhook that fails', async () => {
         await subscribe(b);
         b.container.status = 500;

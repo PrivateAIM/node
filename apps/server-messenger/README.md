@@ -65,8 +65,11 @@ deliver: Messenger ──[open, decrypt]──▶ webhook POST to the analysis c
   at-least-once). A message whose webhook fails is retried with a growing delay and dropped
   after 10 attempts (about 8.5 minutes). A message for an analysis without a subscription is
   not dropped: it waits in the Hub until the container subscribes or it expires (24 hours).
-  The same holds while server-core is unreachable. A run that is started again for the same
-  analysis within that time therefore also receives messages meant for the stopped run.
+  The same holds while server-core is unreachable.
+- **Stop** — the orchestrator's `DELETE` without a body marks the analysis as stopped. Messages
+  sent before it are dropped, so a later run of the analysis does not read them. This compares
+  the node's clock with the Hub's, so keep both synchronized. The orchestrator also stops and
+  starts an analysis whose container is stuck; what peers sent until then is dropped as well.
 - **Crypto** — node-to-node ECDH (P-256) + per-message HKDF + AES-256-GCM via
   `@privateaim/kit`. `analysisId` is bound into the HKDF `info` on both `seal` and `open`,
   so a relabelled `metadata.analysisId` fails to decrypt rather than mis-routing.
@@ -88,7 +91,7 @@ The surface is kept compatible with the FLAME `flamesdk` (verified against
 | `POST /analyses/:id/messages/subscriptions` | `{ webhookUrl }` | registered subscription |
 | `GET /analyses/:id/messages/subscriptions` | — | `{ data, meta: { total } }` |
 | `DELETE /analyses/:id/messages/subscriptions` | `{ webhookUrl }` | unregistered |
-| `DELETE /analyses/:id/messages/subscriptions` | none | `204`, every subscription of the analysis removed |
+| `DELETE /analyses/:id/messages/subscriptions` | none | `204`, the analysis stopped: every subscription removed, messages sent so far dropped |
 | `GET /livez` | — | liveness: `200`, or `503` until startup finished (unauthenticated) |
 | `GET /readyz` | — | readiness: `503` until startup finished and from SIGTERM/SIGINT on (unauthenticated) |
 | `GET /healthz` | — | alias of `GET /livez`, kept for existing probes |

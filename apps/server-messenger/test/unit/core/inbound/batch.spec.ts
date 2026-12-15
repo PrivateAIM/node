@@ -324,4 +324,23 @@ describe('core/inbound/batch', () => {
         expect(await processor.processBatch([inboundMessage()], AbortSignal.abort())).toEqual([]);
         expect(delivery.calls).toEqual([]);
     });
+
+    it('drops a message sent before the analysis stopped, also without a subscriber', async () => {
+        const { delivery, processor } = setup();
+
+        delivery.stops.set('a1', new Date('2026-01-01T12:00:00.000Z'));
+        delivery.unsubscribed.add('a1');
+
+        expect(await processor.processBatch([
+            inboundMessage({ id: 'before', createdAt: '2026-01-01T11:59:59.999Z' }),
+            inboundMessage({ id: 'after', createdAt: '2026-01-01T12:00:00.001Z' }),
+        ])).toEqual(['before']);
+
+        delivery.unsubscribed.delete('a1');
+
+        expect(await processor.processBatch([
+            inboundMessage({ id: 'later', createdAt: '2026-01-01T12:00:01.000Z' }),
+        ])).toEqual(['later']);
+        expect(delivery.delivered).toHaveLength(1);
+    });
 });

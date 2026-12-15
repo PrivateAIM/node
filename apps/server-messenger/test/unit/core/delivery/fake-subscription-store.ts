@@ -18,7 +18,12 @@ export class FakeSubscriptionStore implements IWebhookSubscriptionStore {
         this.entries = this.entries.filter((entry) => entry.analysisId !== analysisId || entry.webhookUrl !== webhookUrl);
     };
 
-    removeAll = async (analysisId: string) => {
+    stops = new Map<string, Date>();
+
+    findStoppedAt = async (analysisId: string) => this.stops.get(analysisId);
+
+    removeAll = async (analysisId: string, stoppedAt: Date) => {
+        this.stops.set(analysisId, stoppedAt);
         this.entries = this.entries.filter((entry) => entry.analysisId !== analysisId);
     };
 

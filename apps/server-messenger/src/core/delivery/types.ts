@@ -22,7 +22,11 @@ export interface IWebhookSubscriptionStore {
 
     remove(analysisId: string, webhookUrl: string): Promise<void>;
 
-    removeAll(analysisId: string): Promise<void>;
+    /** Remove every subscription and remember the time, see `findStoppedAt`. */
+    removeAll(analysisId: string, stoppedAt: Date): Promise<void>;
+
+    /** When `removeAll` last ran for the analysis. */
+    findStoppedAt(analysisId: string): Promise<Date | undefined>;
 
     findMany(analysisId: string): Promise<WebhookSubscription[]>;
 }
@@ -41,8 +45,14 @@ export interface IDeliveryService {
 
     unregister(analysisId: string, webhookUrl: string): Promise<void>;
 
-    /** Remove every subscription of the analysis. */
+    /** The analysis stopped: remove its subscriptions and remember the time. */
     unregisterAll(analysisId: string): Promise<void>;
+
+    /**
+     * When the analysis last stopped on this node. A message sent before that was meant for
+     * the stopped run and must not reach a later one.
+     */
+    getStoppedAt(analysisId: string): Promise<Date | undefined>;
 
     list(analysisId: string): Promise<WebhookSubscription[]>;
 

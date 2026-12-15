@@ -58,10 +58,28 @@ describe('adapters/delivery/sqlite-store', () => {
         await store.remove('a1', 'http://one/');
         expect((await store.findMany('a1')).map((entry) => entry.webhookUrl)).toEqual(['http://two/', 'http://three/']);
 
-        await store.removeAll('a1');
+        await store.removeAll('a1', new Date(5_000));
         expect(await store.findMany('a1')).toEqual([]);
         expect(await store.findMany('a2')).toHaveLength(1);
         store.close();
+    });
+
+    it('remembers the last stop of an analysis across a restart, for two days', async () => {
+        const day = 24 * 60 * 60 * 1_000;
+        const first = new SqliteSubscriptionStore(directory);
+
+        await first.removeAll('a1', new Date(0));
+        await first.removeAll('a1', new Date(day));
+        first.close();
+
+        const second = new SqliteSubscriptionStore(directory);
+
+        expect(await second.findStoppedAt('a1')).toEqual(new Date(day));
+        expect(await second.findStoppedAt('a2')).toBeUndefined();
+
+        await second.removeAll('a2', new Date(4 * day));
+        expect(await second.findStoppedAt('a1')).toBeUndefined();
+        second.close();
     });
 
     it('names the file and the variable when the directory cannot be used', async () => {

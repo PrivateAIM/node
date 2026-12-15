@@ -284,6 +284,12 @@ export class InboundBatchProcessor {
             throw new InboundProcessingError('message carries no ciphertext payload', { outcome: 'drop' });
         }
 
+        const stoppedAt = await this.deps.delivery.getStoppedAt(analysisId);
+
+        if (stoppedAt && new Date(message.createdAt) <= stoppedAt) {
+            throw new InboundProcessingError('message was sent before the analysis stopped on this node', { outcome: 'drop' });
+        }
+
         // before any remote call: a stopped analysis may leave many messages waiting
         const subscriptions = await this.deps.delivery.list(analysisId);
 

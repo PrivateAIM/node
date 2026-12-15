@@ -29,7 +29,12 @@ export class FakeDeliveryService implements IDeliveryService {
 
     unregister = async (): Promise<void> => {};
 
+    /** when an analysis stopped */
+    stops = new Map<string, Date>();
+
     unregisterAll = async (): Promise<void> => {};
+
+    getStoppedAt = async (analysisId: string): Promise<Date | undefined> => this.stops.get(analysisId);
 
     list = async (analysisId: string): Promise<WebhookSubscription[]> => (
         this.unsubscribed.has(analysisId) ? [] : [{ analysisId, webhookUrl: 'http://analysis/webhook' }]

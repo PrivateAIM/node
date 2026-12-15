@@ -49,6 +49,7 @@ const noopDelivery: IDeliveryService = {
     register: async () => {},
     unregister: async () => {},
     unregisterAll: async () => {},
+    getStoppedAt: async () => undefined,
     list: async () => [],
     deliver: async () => {},
 };
