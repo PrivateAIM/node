@@ -82,12 +82,13 @@ deliver → ack batch step in `core/inbound`, run by the `inbound-delivery` hubw
 
 ### Outbound HTTP
 
-Requests go through a hapic client, never a hand-written `fetch`. Two exceptions, both #64:
+Requests go through a hapic client, never a hand-written `fetch` or `node:http`. The proxy is
+Node's own, set process-wide in `cli/proxy.ts`, which hides the variables from hapic: its proxy
+dispatcher fails on Node 26 (#64).
 
-- The proxy is Node's own, set process-wide in `cli/proxy.ts`, which hides the variables from
-  hapic: its proxy dispatcher fails on Node 26.
-- Webhooks use `node:http` with their own agents, which bypass that proxy. `NO_PROXY` cannot
-  match `nginx-analysis-<id>-<restart>`.
+Webhooks must bypass that proxy, and `NO_PROXY` cannot match `nginx-analysis-<id>-<restart>`.
+Their hapic client runs on the `fetch` and an `Agent` of the undici package; the global `fetch`
+follows the proxy and refuses an agent of another undici version.
 
 ### Crypto
 

@@ -103,7 +103,7 @@ describe('cli/proxy', () => {
         const sender = new HttpWebhookSender();
 
         await sender.send(`http://localhost:${target.port}/webhook`, { hello: 'world' });
-        sender.close();
+        await sender.close();
 
         expect(target.requests).toEqual(['/webhook']);
         expect(proxy.requests).toEqual([]);

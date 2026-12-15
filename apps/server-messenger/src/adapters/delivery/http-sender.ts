@@ -5,8 +5,9 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import http from 'node:http';
-import https from 'node:https';
+import { Client, FetchTransport } from 'hapic';
+import { Agent, fetch } from 'undici';
+import type { RequestInit as UndiciRequestInit } from 'undici';
 import type { IWebhookSender } from '../../core/delivery/index.ts';
 
 const DEFAULT_TIMEOUT_MS = 10_000;
@@ -14,57 +15,39 @@ const DEFAULT_TIMEOUT_MS = 10_000;
 /**
  * Posts to the webhook of an analysis container, always directly. The target is an
  * in-cluster service named `nginx-analysis-<id>-<restart>`, which no `NO_PROXY` entry can
- * match, and both `fetch` and the default agents follow the process-wide proxy. Agents of
- * its own do not, hence `node:http` here and a hapic client everywhere else.
+ * match, and the global `fetch` follows the process-wide proxy (see `cli/proxy.ts`). So the
+ * client runs on undici's own `fetch` with an agent of its own. Both come from the package:
+ * the global `fetch` refuses an agent of another undici version.
  */
 export class HttpWebhookSender implements IWebhookSender {
-    protected timeoutMs: number;
+    protected agent = new Agent();
 
-    protected httpAgent = new http.Agent({ keepAlive: true });
-
-    protected httpsAgent = new https.Agent({ keepAlive: true });
+    protected client: Client;
 
     constructor(options: { timeoutMs?: number } = {}) {
-        this.timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+        this.client = new Client({
+            timeout: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
+            // hapic's own proxy support
+            proxy: false,
+            transport: new FetchTransport({
+                // the same standard API, only declared twice (undici and the global types)
+                fetch: async (url, init) => await fetch(url, {
+                    ...init as UndiciRequestInit,
+                    dispatcher: this.agent,
+                }) as unknown as Response,
+            }),
+        });
     }
 
     async send(webhookUrl: string, message: unknown): Promise<void> {
-        const url = new URL(webhookUrl);
-        const secure = url.protocol === 'https:';
-        const body = Buffer.from(JSON.stringify(message));
-        const {
-            promise, 
-            resolve, 
-            reject, 
-        } = Promise.withResolvers<void>();
-
-        const request = (secure ? https : http).request(url, {
-            method: 'POST',
-            agent: secure ? this.httpsAgent : this.httpAgent,
-            headers: { 'content-type': 'application/json', 'content-length': body.byteLength },
-            signal: AbortSignal.timeout(this.timeoutMs),
-        }, (response) => {
-            const status = response.statusCode ?? 0;
-
-            response.on('error', reject);
-            response.on('end', () => {
-                if (status >= 200 && status < 300) {
-                    resolve();
-                } else {
-                    reject(new Error(`the webhook ${webhookUrl} answered ${status}`));
-                }
-            });
-            response.resume();
+        await this.client.post(webhookUrl, JSON.stringify(message), {
+            headers: { 'content-type': 'application/json' },
+            // only the status counts: a malformed JSON answer is no failed delivery
+            responseType: 'text',
         });
-
-        request.on('error', reject);
-        request.end(body);
-
-        return promise;
     }
 
-    close(): void {
-        this.httpAgent.destroy();
-        this.httpsAgent.destroy();
+    async close(): Promise<void> {
+        await this.agent.destroy();
     }
 }

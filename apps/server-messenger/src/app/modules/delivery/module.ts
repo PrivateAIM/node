@@ -42,7 +42,7 @@ export class DeliveryModule implements IModule {
     }
 
     async teardown(): Promise<void> {
-        this.sender?.close();
+        await this.sender?.close();
         this.sender = undefined;
 
         this.store?.close();
