@@ -217,8 +217,10 @@ describe('two nodes exchanging messages', () => {
         await b.request('POST', subscriptions, { webhookUrl: 'http://127.0.0.1:1/other' });
 
         // a body that names no webhook must not remove everything
-        expect((await b.request('DELETE', subscriptions, { webhook: 'typo' })).status).toBe(400);
-        expect((await b.request('DELETE', subscriptions, [])).status).toBe(400);
+        for (const body of [{ webhook: 'typo' }, [], 42, 0, true, false, 'typo', null]) {
+            expect((await b.request('DELETE', subscriptions, body)).status, JSON.stringify(body)).toBe(400);
+        }
+
         expect((await b.request('POST', subscriptions, { webhookUrl: 'file:///etc/passwd' })).status).toBe(400);
         expect((await (await b.request('GET', subscriptions)).json()).meta.total).toBe(2);
 

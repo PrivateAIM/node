@@ -6,7 +6,7 @@
  */
 
 import { EntityNotFoundError } from '@privateaim/errors';
-import { PermissionName } from '@privateaim/kit';
+import { PermissionName, isObject } from '@privateaim/kit';
 import {
     ForceLoggedInMiddleware,
     useRequestIdentity,
@@ -199,7 +199,9 @@ export class AnalysisMessageController {
         await this.authorize(event, analysisId);
 
         // the body parser answers `{}` for a request without one
-        if (!body || (!Array.isArray(body) && Object.keys(body).length === 0)) {
+        const isEmpty = body === undefined || (isObject(body) && Object.keys(body).length === 0);
+
+        if (isEmpty) {
             await this.delivery.unregisterAll(analysisId);
 
             event.response.status = 204;
