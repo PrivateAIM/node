@@ -80,6 +80,17 @@ describe('adapters/delivery/http-sender', () => {
         await expect(sender.send(url, {})).rejects.toThrow(String(status));
     });
 
+    it.each([301, 302, 303, 307, 308])('rejects on a %i redirect without following it', async (status) => {
+        respond = (response) => {
+            // a followed redirect would be answered with 200
+            response.writeHead(received.length === 1 ? status : 200, { location: '/login' });
+            response.end();
+        };
+
+        await expect(sender.send(url, {})).rejects.toThrow(String(status));
+        expect(received).toHaveLength(1);
+    });
+
     it('rejects when the webhook does not answer in time', async () => {
         respond = () => {};
 

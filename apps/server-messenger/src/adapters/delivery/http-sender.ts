@@ -42,6 +42,8 @@ export class HttpWebhookSender implements IWebhookSender {
     async send(webhookUrl: string, message: unknown): Promise<void> {
         await this.client.post(webhookUrl, JSON.stringify(message), {
             headers: { 'content-type': 'application/json' },
+            // a followed redirect turns the POST into a GET, whose 200 would count as delivered
+            redirect: 'manual',
             // only the status counts: a malformed JSON answer is no failed delivery
             responseType: 'text',
         });
