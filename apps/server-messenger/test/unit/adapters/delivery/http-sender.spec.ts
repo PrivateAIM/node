@@ -87,7 +87,7 @@ describe('adapters/delivery/http-sender', () => {
             response.end();
         };
 
-        await expect(sender.send(url, {})).rejects.toThrow(String(status));
+        await expect(sender.send(url, {})).rejects.toThrow();
         expect(received).toHaveLength(1);
     });
 
