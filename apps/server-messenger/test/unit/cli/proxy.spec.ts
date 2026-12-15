@@ -79,6 +79,24 @@ describe('cli/proxy', () => {
         expect(env).toEqual({});
     });
 
+    it('tunnels HTTPS requests through the proxy', async () => {
+        const tunnels: string[] = [];
+
+        proxy.server.on('connect', (request, socket) => {
+            tunnels.push(request.url ?? '');
+            socket.end('HTTP/1.1 502 Bad Gateway\r\n\r\n');
+        });
+        restore = applyProxyEnvironment({ HTTPS_PROXY: `http://127.0.0.1:${proxy.port}` });
+
+        await expect(new Client().get('https://hub.invalid/x')).rejects.toThrow();
+        expect(tunnels).toEqual(['hub.invalid:443']);
+    });
+
+    it('names the variable when the proxy is no URL, without repeating it', () => {
+        expect(() => applyProxyEnvironment({ HTTP_PROXY: 'user:secret@10.0.0.1:3128' })).toThrow(/HTTP_PROXY/);
+        expect(() => applyProxyEnvironment({ HTTP_PROXY: 'user:secret@10.0.0.1:3128' })).not.toThrow(/secret/);
+    });
+
     it('never sends a webhook through the proxy', async () => {
         restore = applyProxyEnvironment({ http_proxy: `http://127.0.0.1:${proxy.port}` });
 

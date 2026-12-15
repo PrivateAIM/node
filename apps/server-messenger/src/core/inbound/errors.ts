@@ -5,18 +5,14 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-/**
- * A failure while processing one inbound message. `permanent` distinguishes failures that
- * can never succeed on retry (no `analysisId`, unknown sender, decrypt/parse error — drop
- * immediately) from transient ones (participant-resolution / webhook outage — retry up to a
- * cap before dead-lettering).
- */
-export class InboundProcessingError extends Error {
-    readonly permanent: boolean;
+import type { InboundFailureOutcome } from './types.ts';
 
-    constructor(message: string, options: { permanent: boolean, cause?: unknown }) {
+export class InboundProcessingError extends Error {
+    readonly outcome: InboundFailureOutcome;
+
+    constructor(message: string, options: { outcome: InboundFailureOutcome, cause?: unknown }) {
         super(message, { cause: options.cause });
         this.name = 'InboundProcessingError';
-        this.permanent = options.permanent;
+        this.outcome = options.outcome;
     }
 }

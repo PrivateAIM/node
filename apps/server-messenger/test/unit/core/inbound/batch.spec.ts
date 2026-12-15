@@ -115,7 +115,7 @@ describe('core/inbound/batch', () => {
         expect(acked).toEqual(['no-analysis', 'no-cipher', 'stranger']);
         expect(processor.droppedCount).toBe(3);
         expect(delivery.delivered).toEqual([]);
-        expect(hub.acked).toEqual([['no-analysis', 'no-cipher', 'stranger']]);
+        expect(hub.acked.flat()).toEqual(['no-analysis', 'no-cipher', 'stranger']);
     });
 
     it('retries a transient delivery failure and dead-letters it only after maxAttempts', async () => {
@@ -239,13 +239,89 @@ describe('core/inbound/batch', () => {
         ])).toEqual(['msg-2']);
     });
 
-    it('rejects when the ack fails, so the loop backs off', async () => {
-        const { hub, processor } = setup();
+    it('keeps messages through an outage of server-core, however long', async () => {
+        const {
+            clock,
+            delivery,
+            hub,
+            processor,
+            resolver,
+        } = setup();
 
-        hub.ack = async () => {
-            throw new Error('hub unreachable');
-        };
+        resolver.error = new Error('server-core unreachable');
 
-        await expect(processor.processBatch([inboundMessage()])).rejects.toThrow(/hub unreachable/);
+        for (let i = 0; i < 50; i += 1) {
+            await processor.processBatch([inboundMessage()]);
+            clock.now += 30_000;
+        }
+
+        expect(hub.acked).toEqual([]);
+        expect(processor.droppedCount).toBe(0);
+
+        resolver.error = undefined;
+
+        expect(await processor.processBatch([inboundMessage()])).toEqual(['msg-1']);
+        expect(delivery.delivered).toHaveLength(1);
+    });
+
+    it('repeats only the ack when it failed, not the delivery', async () => {
+        const {
+            clock,
+            delivery,
+            hub,
+            processor,
+        } = setup();
+
+        hub.ackFailures.push(new Error('hub unreachable'));
+
+        expect(await processor.processBatch([inboundMessage()])).toEqual([]);
+        expect(processor.getRetryDelay([inboundMessage()])).toBe(1_000);
+
+        clock.now += 1_000;
+
+        expect(await processor.processBatch([inboundMessage()])).toEqual(['msg-1']);
+        expect(delivery.delivered).toHaveLength(1);
+    });
+
+    it.each([
+        ['is missing from the cached participants', [SELF]],
+        ['has changed its key since', [SELF, { ...SENDER, publicKey: 'pk-old' }]],
+    ])('looks the sender up again when it %s', async (_name, outdated) => {
+        const {
+            crypto, 
+            processor, 
+            resolver, 
+        } = setup();
+
+        resolver.outdatedByAnalysis.set('a1', outdated);
+        crypto.rejectedKeys.add('pk-old');
+
+        expect(await processor.processBatch([inboundMessage()])).toEqual(['msg-1']);
+        expect(processor.droppedCount).toBe(0);
+    });
+
+    it('tries the rest of an analysis later when its webhook fails', async () => {
+        const {
+            clock, 
+            delivery, 
+            processor, 
+        } = setup();
+        const batch = [inboundMessage(), inboundMessage({ id: 'msg-2' })];
+
+        delivery.failAnalyses.add('a1');
+        await processor.processBatch(batch);
+        expect(delivery.calls).toHaveLength(1);
+        expect(processor.getRetryDelay(batch)).toBe(1_000);
+
+        delivery.failAnalyses.delete('a1');
+        clock.now += 1_000;
+        expect(await processor.processBatch(batch)).toEqual(['msg-1', 'msg-2']);
+    });
+
+    it('starts no further message once stopped', async () => {
+        const { delivery, processor } = setup();
+
+        expect(await processor.processBatch([inboundMessage()], AbortSignal.abort())).toEqual([]);
+        expect(delivery.calls).toEqual([]);
     });
 });

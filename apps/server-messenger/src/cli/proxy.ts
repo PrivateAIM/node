@@ -34,7 +34,12 @@ export function applyProxyEnvironment(env: NodeJS.ProcessEnv = process.env): () 
     }
 
     if (proxyEnv.http_proxy || proxyEnv.https_proxy) {
-        return http.setGlobalProxyFromEnv(proxyEnv);
+        try {
+            return http.setGlobalProxyFromEnv(proxyEnv);
+        } catch {
+            // neither the value nor the cause, which repeats it: it may carry credentials
+            throw new Error('HTTP_PROXY and HTTPS_PROXY must be URLs including the scheme, e.g. http://proxy:3128.');
+        }
     }
 
     return () => {};

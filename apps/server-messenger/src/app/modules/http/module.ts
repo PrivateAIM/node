@@ -81,7 +81,8 @@ export class HTTPModule implements IModule {
 
         // Container tokens are verified locally against the key of the realm that signed them
         // (`/jwks`): Authup answers introspection only to a client allowed to introspect, and
-        // the node client is not. Capabilities are checked with the caller's own token.
+        // the node client is not. `iss` is not compared: the key is always read from this Authup,
+        // whose configured public URL may differ from the one used here. Capabilities are checked with the caller's own token.
         const tokenVerifier = new TokenVerifier({ baseURL: config.authupURL });
         const authupClient = new Client({ baseURL: config.authupURL, timeout: HTTPClientTimeout.SERVICE });
         const permissionGateway = new TokenPermissionGateway({ client: authupClient });

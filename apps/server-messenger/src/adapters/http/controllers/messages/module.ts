@@ -199,7 +199,7 @@ export class AnalysisMessageController {
         await this.authorize(event, analysisId);
 
         // the body parser answers `{}` for a request without one
-        if (Object.keys(body ?? {}).length === 0) {
+        if (!body || (!Array.isArray(body) && Object.keys(body).length === 0)) {
             await this.delivery.unregisterAll(analysisId);
 
             event.response.status = 204;

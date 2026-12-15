@@ -53,6 +53,7 @@ jobs:
             -   uses: tada5hi/craneship@v4
                 if: steps.flags.outputs.publish == 'true'
                 with:
+                    # a manual run may publish an older version, so it does not move `latest`
                     registryTag: |
-                        latest
+                        ${{ github.event_name == 'push' && 'latest' || '' }}
                         ${{ steps.flags.outputs.version }}

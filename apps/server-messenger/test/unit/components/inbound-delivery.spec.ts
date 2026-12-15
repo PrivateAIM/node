@@ -58,6 +58,8 @@ function setup(options: { waitMs?: number, errorBackoffMs?: number } = {}) {
 
     return {
         hub,
+        crypto,
+        resolver,
         delivery,
         component,
     };
@@ -145,7 +147,7 @@ describe('components/inbound-delivery', () => {
 
         void component.start();
 
-        // the first pull parks until aborted
+        // the first pull parks
         await vi.waitFor(() => {
             expect(hub.pullSignals).toHaveLength(1);
         });
@@ -160,7 +162,8 @@ describe('components/inbound-delivery', () => {
             expect(hub.acked).toEqual([['msg-1']]);
         });
         expect(delivery.delivered).toEqual([{ analysisId: 'a1', message: MESSAGE_BODY }]);
-        expect(parked?.aborted).toBe(true);
+        // the Hub ended the pull: aborting it could discard an answer on its way
+        expect(parked?.aborted).toBe(false);
 
         await shutdown(component);
     });
@@ -186,5 +189,82 @@ describe('components/inbound-delivery', () => {
         });
 
         await shutdown(component);
+    });
+
+    it('delivers while wakeups arrive faster than a pull answers', async () => {
+        const {
+            hub, 
+            delivery, 
+            component, 
+        } = setup();
+
+        hub.pullLatencyMs = 60;
+        hub.pullBatches.push([inboundMessage()]);
+        void component.start();
+
+        const timer = setInterval(() => hub.emitWakeup({ type: 'client', id: 'client-self' }), 10);
+
+        try {
+            await vi.waitFor(() => {
+                expect(delivery.delivered).toHaveLength(1);
+            });
+        } finally {
+            clearInterval(timer);
+        }
+
+        await shutdown(component);
+    });
+
+    it('delivers another analysis while a webhook hangs, and waits for it on stop', async () => {
+        const {
+            hub,
+            crypto,
+            resolver,
+            delivery,
+            component,
+        } = setup();
+        const hanging = Promise.withResolvers<void>();
+
+        resolver.participantsByAnalysis.set('a2', [SELF, SENDER]);
+        crypto.plaintextByPayload.set('cipher-2', '"hi"');
+        delivery.hangAnalyses.set('a1', hanging.promise);
+
+        hub.pullBatches.push([inboundMessage()]);
+        void component.start();
+        await vi.waitFor(() => {
+            expect(hub.pullSignals).toHaveLength(1);
+        });
+
+        // pulled after the hanging message, which the Hub still answers
+        hub.pullBatches.push([
+            inboundMessage(),
+            inboundMessage({
+                id: 'msg-2', 
+                data: 'cipher-2', 
+                metadata: { analysisId: 'a2' }, 
+            }),
+        ]);
+        hub.emitWakeup({ type: 'client', id: 'client-self' });
+
+        await vi.waitFor(() => {
+            expect(delivery.delivered).toEqual([{ analysisId: 'a2', message: 'hi' }]);
+        }, { timeout: 3_000 });
+        expect(delivery.calls.filter((analysisId) => analysisId === 'a1')).toHaveLength(1);
+
+        await component.stop();
+
+        let settled = false;
+        const settling = component.settled?.().then(() => {
+            settled = true;
+        });
+
+        await new Promise((resolve) => {
+            setTimeout(resolve, 20);
+        });
+        expect(settled).toBe(false);
+
+        hanging.resolve();
+        await settling;
+        expect(hub.acked).toContainEqual(['msg-1']);
     });
 });

@@ -69,8 +69,12 @@ deliver → ack batch step in `core/inbound`, run by the `inbound-delivery` hubw
 - The Hub answers unacked messages on every pull, oldest first and without parking it. The
   batch processor therefore skips messages whose retry is not due, and the loop waits when only
   such messages are left.
-- A message without a subscriber is held, never counted toward the drop limit: peers send
-  before this node's container has subscribed (#60).
+- Only webhook failures count toward the drop limit. A message without a subscriber (peers send
+  before this node's container has subscribed) or without a reachable server-core is held (#60).
+- Analyses are processed concurrently and the loop does not wait for a slow one, so a hanging
+  webhook holds up its own analysis only.
+- A wakeup never aborts a pull: the Hub ends a parked one itself, and frequent wakeups would
+  keep every pull from finishing.
 - A subscription is removed only on `ENOTFOUND` of its host, which is named after the analysis
   run and never returns. Any other failure may be a restart.
 

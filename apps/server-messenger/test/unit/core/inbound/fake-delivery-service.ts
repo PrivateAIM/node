@@ -16,6 +16,12 @@ export class FakeDeliveryService implements IDeliveryService {
 
     failAnalyses = new Set<string>();
 
+    /** the analysis of every `deliver` call */
+    calls: string[] = [];
+
+    /** analyses whose webhook answers only once the promise resolves */
+    hangAnalyses = new Map<string, Promise<void>>();
+
     register = async (): Promise<void> => {};
 
     /** analyses whose container has not subscribed */
@@ -30,6 +36,9 @@ export class FakeDeliveryService implements IDeliveryService {
     );
 
     deliver = async (analysisId: string, message: unknown): Promise<void> => {
+        this.calls.push(analysisId);
+        await this.hangAnalyses.get(analysisId);
+
         if (this.failAnalyses.has(analysisId)) {
             throw new Error('delivery failed');
         }

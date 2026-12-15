@@ -65,6 +65,8 @@ deliver: Messenger ──[open, decrypt]──▶ webhook POST to the analysis c
   at-least-once). A message whose webhook fails is retried with a growing delay and dropped
   after 10 attempts (about 8.5 minutes). A message for an analysis without a subscription is
   not dropped: it waits in the Hub until the container subscribes or it expires (24 hours).
+  The same holds while server-core is unreachable. A run that is started again for the same
+  analysis within that time therefore also receives messages meant for the stopped run.
 - **Crypto** — node-to-node ECDH (P-256) + per-message HKDF + AES-256-GCM via
   `@privateaim/kit`. `analysisId` is bound into the HKDF `info` on both `seal` and `open`,
   so a relabelled `metadata.analysisId` fails to decrypt rather than mis-routing.
@@ -114,8 +116,8 @@ Hub's limit. Exchange larger data through the storage service (`send_intermediat
 | `REALM`             | `master`                    | Node client realm                                    |
 | `NODE_PRIVATE_KEY`  | —                           | Operator-held P-256 private key: PEM, or PEM encoded as hex. Any other key fails the startup |
 | `WRITABLE_DIRECTORY_PATH` | `writable`           | Directory of the SQLite file with the webhook subscriptions; must survive a restart |
-| `HTTP_PROXY`, `HTTPS_PROXY` | —                  | Proxy for requests to the Hub, server-core and Authup. Webhooks never use it |
-| `NO_PROXY`          | —                           | Hosts requested directly: names, `.suffix`, `*.suffix`, addresses, comma-separated |
+| `HTTP_PROXY`, `HTTPS_PROXY` | —                  | Proxy URL, including `http://`, for requests to the Hub, server-core and Authup. Webhooks never use it |
+| `NO_PROXY`          | —                           | Hosts requested directly: names, `.suffix`, `*.suffix`, single addresses, comma-separated. CIDR ranges are ignored |
 | `NODE_EXTRA_CA_CERTS` | —                         | PEM file with additional trusted CAs. Certificates are always verified |
 
 ## Container image

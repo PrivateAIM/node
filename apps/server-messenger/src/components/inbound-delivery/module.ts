@@ -27,10 +27,16 @@ const MAX_RETRY_WAIT_MS = 5_000;
 const NEXT_PASS_DELAY_MS = 1;
 
 /**
+ * How long a pass waits for its batch before pulling again. Analyses still being worked on
+ * then (a slow webhook) go on in the background and do not hold up the others.
+ */
+const BATCH_GRACE_MS = 500;
+
+/**
  * Pulls this node's pending ciphertext from the Hub and hands each batch to the
  * {@link InboundBatchProcessor}. One pass is one long-poll `pull({ wait })`; the next pass
  * follows at once, a failed pull waits `errorBackoffMs`. A payload-free `messagePending`
- * wakeup (SSE) runs a pass now instead of waiting out the long-poll or the backoff.
+ * wakeup (SSE) cuts a wait between passes short.
  */
 export function createInboundDeliveryComponent(ctx: InboundDeliveryComponentContext): IScheduledComponent {
     const limit = ctx.pullLimit ?? DEFAULT_PULL_LIMIT;
@@ -38,54 +44,58 @@ export function createInboundDeliveryComponent(ctx: InboundDeliveryComponentCont
     const errorBackoffMs = ctx.errorBackoffMs ?? DEFAULT_ERROR_BACKOFF_MS;
 
     let phase: InboundDeliveryPhase = 'idle';
-    let passPull: AbortController | undefined;
+    let wokenUp = false;
     let unsubscribe: (() => void) | undefined;
+    let stopping = new AbortController();
+
+    /** batches still being worked on, including those a pass no longer waits for */
+    const batches = new Set<Promise<unknown>>();
+
+    const process = async (messages: Message[]): Promise<void> => {
+        const batch = ctx.processor.processBatch(messages, stopping.signal);
+
+        batches.add(batch);
+        batch.finally(() => batches.delete(batch));
+
+        const grace = Promise.withResolvers<void>();
+        const timer = setTimeout(grace.resolve, BATCH_GRACE_MS);
+
+        await Promise.race([batch, grace.promise]);
+        clearTimeout(timer);
+    };
 
     const handler = async (context: IntervalComponentHandlerContext): Promise<IntervalResult> => {
-        const pullController = new AbortController();
-
-        passPull = pullController;
         phase = 'pulling';
 
         try {
             let messages: Message[];
 
             try {
-                ({ messages } = await ctx.hub.pull(
-                    { limit, wait: waitMs },
-                    { signal: AbortSignal.any([context.signal, pullController.signal]) },
-                ));
+                ({ messages } = await ctx.hub.pull({ limit, wait: waitMs }, { signal: context.signal }));
             } catch (error) {
                 // stop(): the loop ends, nothing to report
                 if (context.signal.aborted) {
                     return { done: true };
                 }
 
-                // a wakeup cut the long-poll short: pull again right away
-                if (pullController.signal.aborted) {
-                    return { delayMs: NEXT_PASS_DELAY_MS };
-                }
-
                 throw error;
             }
 
             phase = 'processing';
+            wokenUp = false;
 
-            if (messages.length > 0) {
-                const acked = await ctx.processor.processBatch(messages);
-
-                // Only held messages are left, and the Hub answers them without parking the
-                // pull: wait until one is due. A new message wakes the loop up before that.
-                if (acked.length === 0) {
-                    const retryDelay = ctx.processor.getRetryDelay(messages);
-
-                    return { delayMs: Math.max(NEXT_PASS_DELAY_MS, Math.min(retryDelay, MAX_RETRY_WAIT_MS)) };
-                }
+            if (messages.length === 0) {
+                return { delayMs: NEXT_PASS_DELAY_MS };
             }
 
-            return { delayMs: NEXT_PASS_DELAY_MS };
+            await process(messages);
+
+            // 0 unless every message is held or being worked on. The Hub answers those without
+            // parking the pull, so wait until one is due or a wakeup announces a new message.
+            const delay = wokenUp ? 0 : ctx.processor.getRetryDelay(messages);
+
+            return { delayMs: Math.max(NEXT_PASS_DELAY_MS, Math.min(delay, MAX_RETRY_WAIT_MS)) };
         } finally {
-            passPull = undefined;
             phase = 'waiting';
         }
     };
@@ -119,13 +129,13 @@ export function createInboundDeliveryComponent(ctx: InboundDeliveryComponentCont
     };
 
     // Upstream: tada5hi/hubwire#47 (run an interval pass now)
-    // Run a pass now: abort a pass that only waits in its long-poll pull, never one that
-    // decrypts, delivers or acks (the next pass follows it right away anyway), and cut the
-    // wait between passes short.
+    // A parked pull is left alone: the Hub ends it itself for the same message. Aborting it
+    // would also discard an answer on its way, and wakeups arriving faster than a pull takes
+    // would keep every pull from finishing.
     const onWakeup = () => {
         switch (phase) {
-            case 'pulling': {
-                passPull?.abort();
+            case 'processing': {
+                wokenUp = true;
 
                 break;
             }
@@ -146,6 +156,10 @@ export function createInboundDeliveryComponent(ctx: InboundDeliveryComponentCont
 
     return {
         async start() {
+            if (stopping.signal.aborted) {
+                stopping = new AbortController();
+            }
+
             if (!unsubscribe) {
                 unsubscribe = ctx.hub.onWakeup(onWakeup);
             }
@@ -155,10 +169,14 @@ export function createInboundDeliveryComponent(ctx: InboundDeliveryComponentCont
         async stop() {
             unsubscribe?.();
             unsubscribe = undefined;
+            stopping.abort();
 
             await inner.stop();
         },
         status: () => inner.status(),
-        settled: () => inner.settled(),
+        async settled() {
+            await inner.settled();
+            await Promise.all(batches);
+        },
     };
 }

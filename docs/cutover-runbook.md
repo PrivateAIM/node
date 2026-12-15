@@ -41,7 +41,7 @@ Every site:
 The coordinator lists the curve of every node's public key with a Hub token that may read nodes:
 
 ```bash
-curl -fsS -H "Authorization: Bearer $TOKEN" "$HUB_CORE_URL/nodes?page[limit]=50" |
+curl -gfsS -H "Authorization: Bearer $TOKEN" "$HUB_CORE_URL/nodes?page[limit]=50" |
   jq -r '.data[] | [.name, .publicKey // ""] | @tsv' |
   while IFS=$'\t' read -r name key; do
     curve=$(printf '%s' "$key" | xxd -r -p | openssl pkey -pubin -noout -text 2>/dev/null | sed -n 's/^ASN1 OID: //p')
