@@ -86,6 +86,7 @@ Output: ESM (`dist/**/*.mjs`) preserving source structure + `.d.ts`. CLI entry a
 | Pin | Reason | Lift when |
 |-----|--------|-----------|
 | `typescript` held at 6.0.x | `typescript-eslint` peers `typescript <6.1.0`, `nx` peers `^5.8.0 \|\| ^6.0.0` | both widen their peer range |
+| `overrides`: `nx` takes `minimatch` `^11.0.10` | `nx` pins 11.0.8, affected by GHSA-3924-r96c-gp9w | `nx` depends on `minimatch` 11.0.10 or later |
 
 ## Published Dependencies
 
