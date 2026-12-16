@@ -13,6 +13,7 @@ import {
 } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import {
     afterEach,
     beforeEach,
@@ -21,6 +22,13 @@ import {
     it,
 } from 'vitest';
 import { SqliteSubscriptionStore } from '../../../../src/adapters/delivery/index.ts';
+
+/** `synchronous` is a setting of the connection, so only the store's own can tell it. */
+class InspectableStore extends SqliteSubscriptionStore {
+    pragma(name: string): unknown {
+        return this.database.prepare(`PRAGMA ${name}`).get()?.[name];
+    }
+}
 
 describe('adapters/delivery/sqlite-store', () => {
     let directory: string;
@@ -80,6 +88,45 @@ describe('adapters/delivery/sqlite-store', () => {
         await second.removeAll('a2', new Date(4 * day));
         expect(await second.findStoppedAt('a1')).toBeUndefined();
         second.close();
+    });
+
+    it('applies a stop completely or not at all', async () => {
+        const store = new SqliteSubscriptionStore(directory);
+
+        await store.add({ analysisId: 'a1', webhookUrl: 'http://one/' });
+
+        const other = new DatabaseSync(path.join(directory, 'messenger.sqlite'));
+
+        other.exec(`
+            CREATE TRIGGER fail_delete BEFORE DELETE ON webhook_subscriptions
+            BEGIN SELECT RAISE(ABORT, 'delete failed'); END
+        `);
+
+        await expect(store.removeAll('a1', new Date(5_000))).rejects.toThrow('delete failed');
+        expect(await store.findStoppedAt('a1')).toBeUndefined();
+        expect(await store.findMany('a1')).toHaveLength(1);
+
+        // the failed stop leaves no transaction open
+        other.exec('DROP TRIGGER fail_delete');
+        other.close();
+        await store.removeAll('a1', new Date(6_000));
+        expect(await store.findStoppedAt('a1')).toEqual(new Date(6_000));
+        expect(await store.findMany('a1')).toEqual([]);
+        store.close();
+    });
+
+    it('commits without waiting for the disk, also on a database of an earlier version', () => {
+        const earlier = new DatabaseSync(path.join(directory, 'messenger.sqlite'));
+
+        earlier.exec('PRAGMA journal_mode = DELETE; PRAGMA user_version = 1');
+        earlier.close();
+
+        const store = new InspectableStore(directory);
+
+        expect(store.pragma('journal_mode')).toBe('wal');
+        // 1 = NORMAL
+        expect(store.pragma('synchronous')).toBe(1);
+        store.close();
     });
 
     it('names the file and the variable when the directory cannot be used', async () => {
