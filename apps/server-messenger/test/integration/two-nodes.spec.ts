@@ -272,6 +272,7 @@ describe('two nodes exchanging messages', () => {
             expect(await status(platform.createToken(incapable)), `${method} ${route} incapable`).toBe(403);
             expect(await status(forged), `${method} ${route} forged`).toBe(401);
             expect(await status(expired), `${method} ${route} expired`).toBe(401);
+            expect(await status('not-a-jwt'), `${method} ${route} malformed`).toBe(401);
         }
 
         expect(platform.sent).toEqual([]);

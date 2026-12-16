@@ -14,6 +14,7 @@ import {
     describe,
     expect,
     it,
+    vi,
 } from 'vitest';
 import { HttpWebhookSender } from '../../../src/adapters/delivery/index.ts';
 import { applyProxyEnvironment } from '../../../src/cli/proxy.ts';
@@ -46,6 +47,12 @@ describe('cli/proxy', () => {
     let restore: () => void;
 
     beforeEach(async () => {
+        // hapic reads those of the machine running the tests, whatever the test passes in
+        for (const name of ['HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY']) {
+            vi.stubEnv(name, undefined);
+            vi.stubEnv(name.toLowerCase(), undefined);
+        }
+
         proxy = await listen('proxy');
         target = await listen('target');
         restore = () => {};
@@ -53,6 +60,7 @@ describe('cli/proxy', () => {
 
     afterEach(() => {
         restore();
+        vi.unstubAllEnvs();
 
         for (const { server } of [proxy, target]) {
             server.closeAllConnections();

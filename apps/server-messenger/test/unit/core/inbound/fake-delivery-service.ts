@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { WebhookDeliveryError } from '../../../../src/core/delivery/index.ts';
 import type { IDeliveryService, WebhookSubscription } from '../../../../src/core/delivery/index.ts';
 
 /**
@@ -15,6 +16,9 @@ export class FakeDeliveryService implements IDeliveryService {
     delivered: { analysisId: string, message: unknown }[] = [];
 
     failAnalyses = new Set<string>();
+
+    /** makes every `deliver` reject as a failing subscription store does */
+    storeError: Error | undefined;
 
     /** the analysis of every `deliver` call */
     calls: string[] = [];
@@ -44,8 +48,12 @@ export class FakeDeliveryService implements IDeliveryService {
         this.calls.push(analysisId);
         await this.hangAnalyses.get(analysisId);
 
+        if (this.storeError) {
+            throw this.storeError;
+        }
+
         if (this.failAnalyses.has(analysisId)) {
-            throw new Error('delivery failed');
+            throw new WebhookDeliveryError([new Error('500')], 1);
         }
 
         this.delivered.push({ analysisId, message });

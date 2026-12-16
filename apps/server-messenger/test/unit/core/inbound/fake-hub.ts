@@ -81,8 +81,13 @@ export class FakeInboundHubClient implements IHubClient {
                     return;
                 }
 
-                this.parked.add(() => resolve({ messages: this.pullBatches.shift() ?? [] }));
-                signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+                const release = () => resolve({ messages: this.pullBatches.shift() ?? [] });
+
+                this.parked.add(release);
+                signal?.addEventListener('abort', () => {
+                    this.parked.delete(release);
+                    reject(signal.reason);
+                }, { once: true });
             });
         }
 

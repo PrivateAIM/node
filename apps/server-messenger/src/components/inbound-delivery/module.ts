@@ -51,10 +51,16 @@ export function createInboundDeliveryComponent(ctx: InboundDeliveryComponentCont
     const batches = new Set<Promise<unknown>>();
 
     const process = async (messages: Message[]): Promise<void> => {
-        const batch = ctx.processor.processBatch(messages, stopping.signal);
+        const batch = ctx.processor.processBatch(messages, stopping.signal)
+            .catch((error) => {
+                const reason = Error.isError(error) ? error.message : String(error);
+
+                // nobody may be waiting for it any more
+                ctx.logger?.error(`Processing inbound messages failed: ${reason}`);
+            })
+            .finally(() => batches.delete(batch));
 
         batches.add(batch);
-        batch.finally(() => batches.delete(batch));
 
         const grace = Promise.withResolvers<void>();
         const timer = setTimeout(grace.resolve, BATCH_GRACE_MS);

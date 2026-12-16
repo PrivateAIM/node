@@ -283,6 +283,42 @@ describe('core/inbound/batch', () => {
         expect(delivery.delivered).toHaveLength(1);
     });
 
+    it('does not deliver again when the ack succeeds only hours later', async () => {
+        const {
+            clock,
+            delivery,
+            hub,
+            processor,
+        } = setup();
+
+        hub.ackFailures.push(new Error('hub unreachable'));
+        await processor.processBatch([inboundMessage()]);
+        clock.now += 20 * HOUR;
+
+        expect(await processor.processBatch([inboundMessage()])).toEqual(['msg-1']);
+        expect(delivery.delivered).toHaveLength(1);
+    });
+
+    it('never drops a message because the subscription store fails', async () => {
+        const {
+            clock,
+            delivery,
+            hub,
+            processor,
+        } = setup();
+
+        delivery.storeError = new Error('database is locked');
+
+        for (let i = 0; i < 10; i += 1) {
+            await processor.processBatch([inboundMessage()]);
+            clock.now += 30_000;
+        }
+
+        expect(delivery.calls.length).toBeGreaterThan(3);
+        expect(hub.acked).toEqual([]);
+        expect(processor.droppedCount).toBe(0);
+    });
+
     it.each([
         ['is missing from the cached participants', [SELF]],
         ['has changed its key since', [SELF, { ...SENDER, publicKey: 'pk-old' }]],

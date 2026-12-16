@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { DeliveryService, NoSubscriberError } from '../../../../src/core/delivery/index.ts';
+import { DeliveryService, NoSubscriberError, WebhookDeliveryError } from '../../../../src/core/delivery/index.ts';
 import { FakeSubscriptionStore } from './fake-subscription-store.ts';
 import { FakeWebhookSender } from './fake-webhook-sender.ts';
 
@@ -42,7 +42,7 @@ describe('core/delivery/service', () => {
 
         sender.failures.set('http://one/', new Error('500'));
 
-        await expect(service.deliver('a1', {})).rejects.toThrow(/1 of 2 webhooks failed/);
+        await expect(service.deliver('a1', {})).rejects.toBeInstanceOf(WebhookDeliveryError);
         expect(sender.sent).toEqual(['http://two/']);
         expect(store.entries).toHaveLength(2);
     });
@@ -55,6 +55,21 @@ describe('core/delivery/service', () => {
         await service.deliver('a1', {});
 
         expect(await service.list('a1')).toEqual([{ analysisId: 'a1', webhookUrl: 'http://two/' }]);
+    });
+
+    it('delivers to the rest when a subscription cannot be removed', async () => {
+        const {
+            service, 
+            sender, 
+            store, 
+        } = await setup('http://gone/', 'http://two/');
+
+        sender.failures.set('http://gone/', Object.assign(new Error('getaddrinfo'), { code: 'ENOTFOUND' }));
+        store.removeError = new Error('database is locked');
+        await service.deliver('a1', {});
+
+        expect(sender.sent).toEqual(['http://two/']);
+        expect(store.entries).toHaveLength(2);
     });
 
     it('rejects with NoSubscriberError when the last subscription was removed', async () => {

@@ -59,8 +59,9 @@ export interface IDeliveryService {
     /**
      * Deliver an already-decrypted message to every webhook of the analysis. Resolves only
      * when all of them accepted it. Rejects with `NoSubscriberError` when none is
-     * registered, with another error when a webhook failed. A retry reaches the webhooks
-     * that accepted it again: delivery is at-least-once.
+     * registered, with `WebhookDeliveryError` when a webhook failed, with anything else
+     * when the store did. A retry reaches the webhooks that accepted it again: delivery is
+     * at-least-once.
      */
     deliver(analysisId: string, message: unknown): Promise<void>;
 }

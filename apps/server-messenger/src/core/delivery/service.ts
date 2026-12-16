@@ -7,6 +7,7 @@
 
 import type { Logger } from '@privateaim/server-kit';
 import { NoSubscriberError } from './errors.ts';
+import { WebhookDeliveryError } from './webhook-delivery-error.ts';
 import type {
     IDeliveryService,
     IWebhookSender,
@@ -82,7 +83,7 @@ export class DeliveryService implements IDeliveryService {
                 // once deleted, the name never returns. Any other failure may be a restart.
                 if (isHostNotFound(error)) {
                     this.logger?.warn(`Removing the subscription ${webhookUrl} of analysis ${analysisId}: its host does not resolve.`);
-                    await this.store.remove(analysisId, webhookUrl);
+                    await this.removeUnresolved(analysisId, webhookUrl);
 
                     return;
                 }
@@ -92,11 +93,22 @@ export class DeliveryService implements IDeliveryService {
         }));
 
         if (failures.length > 0) {
-            throw new AggregateError(failures, `${failures.length} of ${subscriptions.length} webhooks failed`);
+            throw new WebhookDeliveryError(failures, subscriptions.length);
         }
 
         if (accepted === 0) {
             throw new NoSubscriberError(analysisId);
+        }
+    }
+
+    /** A failure is not passed on: the next delivery finds the host missing again and repeats it. */
+    protected async removeUnresolved(analysisId: string, webhookUrl: string): Promise<void> {
+        try {
+            await this.store.remove(analysisId, webhookUrl);
+        } catch (error) {
+            const reason = Error.isError(error) ? error.message : String(error);
+
+            this.logger?.error(`Failed to remove the subscription ${webhookUrl} of analysis ${analysisId}: ${reason}`);
         }
     }
 }

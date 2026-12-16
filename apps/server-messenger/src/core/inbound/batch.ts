@@ -7,7 +7,7 @@
 
 import type { Message } from '@privateaim/messenger-kit';
 import type { AnalysisParticipant } from '../analysis/index.ts';
-import { NoSubscriberError } from '../delivery/index.ts';
+import { NoSubscriberError, WebhookDeliveryError } from '../delivery/index.ts';
 import { InboundProcessingError } from './errors.ts';
 import type { InboundBatchOptions, InboundDeliveryDeps } from './types.ts';
 
@@ -21,8 +21,8 @@ const RETRY_MAX_MS = 5 * 60_000;
 /** A container may subscribe, or server-core return, at any moment, so waiting is checked more often. */
 const WAIT_MAX_MS = 30_000;
 
-/** Longer than any retry delay: an entry this long overdue left the mailbox (expired). */
-const HELD_STALE_MS = 60 * 60_000;
+/** The Hub's message lifetime: an entry this long overdue left the mailbox, even if the Hub was unreachable. */
+const HELD_STALE_MS = 24 * 60 * 60_000;
 
 type HeldMessage = {
     /** failed webhook deliveries, counted toward `maxAttempts` */
@@ -47,8 +47,9 @@ function reasonOf(error: unknown): string {
  * **sender** node key, decrypt it (S1), and fan it out to the analysis's local webhooks (S6).
  * When to pull is decided outside core (the `inbound-delivery` component).
  *
- * Analyses are processed concurrently, the messages of one analysis in order, so a webhook
- * that hangs holds up its own analysis only.
+ * Analyses are processed concurrently, so a webhook that hangs holds up its own analysis only.
+ * The messages of one analysis are tried in order, one at a time. One that is retried does not
+ * hold back later ones: a message its container always refuses would block the analysis.
  *
  * Delivery is delete-on-ack at-least-once. A message that is not acked stays in the Hub, which
  * answers it on every pull; this class remembers when to try it again. The receiving SDK
@@ -359,11 +360,11 @@ export class InboundBatchProcessor {
         try {
             await this.deps.delivery.deliver(analysisId, payload);
         } catch (error) {
-            if (error instanceof NoSubscriberError) {
-                throw error;
+            if (error instanceof WebhookDeliveryError) {
+                throw new InboundProcessingError('failed to deliver message to the analysis webhooks', { outcome: 'retry', cause: error });
             }
 
-            throw new InboundProcessingError('failed to deliver message to the analysis webhooks', { outcome: 'retry', cause: error });
+            throw error;
         }
     }
 
