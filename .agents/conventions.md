@@ -75,6 +75,18 @@ Output: ESM (`dist/**/*.mjs`) preserving source structure + `.d.ts`. CLI entry a
   symbols directly from their source package at each use site. (Local `index.ts` barrels that
   re-export sibling modules within the same directory are still fine.)
 
+## File Organization
+
+- **A module is a folder** with an `index.ts` barrel. Exported types live in `types.ts`, DI tokens in `constants.ts`.
+- **One class per file**, error classes included. Never disable `max-classes-per-file` in source.
+- **Barrels only re-export their own folder.** No file whose only job is to pull symbols out of other modules. The one exception is the package entry `src/index.ts`, which composes folder barrels; inside the package, import from the module you need, not from `src/index.ts`.
+
+## Dependency Pins
+
+| Pin | Reason | Lift when |
+|-----|--------|-----------|
+| `typescript` held at 6.0.x | `typescript-eslint` peers `typescript <6.1.0`, `nx` peers `^5.8.0 \|\| ^6.0.0` | both widen their peer range |
+
 ## Published Dependencies
 
 This repo consumes the **published** `@privateaim/*` and `@authup/*` packages (it does not
@@ -94,6 +106,7 @@ Before writing a generic helper, check the tada5hi/awesome package list (the `pa
 
 - `core/` throws `@privateaim/errors` classes (`BadRequestError`, `PermissionDeniedError`); `@ebec/http` only at the HTTP edge. Never hand-built status objects.
 - Request bodies are validated with a validup `Container` and `@validup/zod`, never hand-rolled type guards.
+- Object checks use `isObject` from `smob`, never `typeof x === 'object' && x !== null` (`isObject` also rejects arrays).
 - Environment variables are read through the env readers of `@authup/server-config-kit` (envix underneath), never `process.env` parsing by hand.
 
 ## Best Practices
