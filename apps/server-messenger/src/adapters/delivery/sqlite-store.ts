@@ -18,6 +18,10 @@ const STOP_RETENTION_MS = 48 * 60 * 60 * 1_000;
 /**
  * Webhook subscriptions in a SQLite file (`node:sqlite`), opened on construction so that a
  * missing or read-only directory fails the startup instead of the first subscribe.
+ *
+ * `node:sqlite` is synchronous: while a write waits for the disk, the process answers nothing,
+ * health probes included. WAL with `synchronous = NORMAL` waits only at a checkpoint, not at
+ * each commit. A power loss may undo the last commits; a crash of the process does not.
  */
 export class SqliteSubscriptionStore implements IWebhookSubscriptionStore {
     protected database: DatabaseSync;
@@ -29,6 +33,8 @@ export class SqliteSubscriptionStore implements IWebhookSubscriptionStore {
             mkdirSync(path.dirname(file), { recursive: true });
 
             this.database = new DatabaseSync(file);
+            // before the first write, so that the startup also does the sync of a new WAL file
+            this.database.exec('PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL');
             this.database.exec(`
                 CREATE TABLE IF NOT EXISTS webhook_subscriptions (
                     id INTEGER PRIMARY KEY,
@@ -62,16 +68,27 @@ export class SqliteSubscriptionStore implements IWebhookSubscriptionStore {
     }
 
     async removeAll(analysisId: string, stoppedAt: Date): Promise<void> {
-        // the stop first: a failure in between leaves a subscription, not an unnoticed stop
-        this.database
-            .prepare('INSERT OR REPLACE INTO analysis_stops (analysis_id, stopped_at) VALUES (?, ?)')
-            .run(analysisId, stoppedAt.getTime());
-        this.database
-            .prepare('DELETE FROM analysis_stops WHERE stopped_at < ?')
-            .run(stoppedAt.getTime() - STOP_RETENTION_MS);
-        this.database
-            .prepare('DELETE FROM webhook_subscriptions WHERE analysis_id = ?')
-            .run(analysisId);
+        this.database.exec('BEGIN IMMEDIATE');
+
+        try {
+            this.database
+                .prepare('INSERT OR REPLACE INTO analysis_stops (analysis_id, stopped_at) VALUES (?, ?)')
+                .run(analysisId, stoppedAt.getTime());
+            this.database
+                .prepare('DELETE FROM analysis_stops WHERE stopped_at < ?')
+                .run(stoppedAt.getTime() - STOP_RETENTION_MS);
+            this.database
+                .prepare('DELETE FROM webhook_subscriptions WHERE analysis_id = ?')
+                .run(analysisId);
+            this.database.exec('COMMIT');
+        } catch (error) {
+            // some errors (a full disk) have already rolled it back
+            if (this.database.isTransaction) {
+                this.database.exec('ROLLBACK');
+            }
+
+            throw error;
+        }
     }
 
     async findStoppedAt(analysisId: string): Promise<Date | undefined> {
