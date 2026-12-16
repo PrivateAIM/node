@@ -8,7 +8,7 @@
 
 <p align="center">
   <b>Node-side (data-station) services for the FLAME platform.</b><br>
-  Privacy-preserving, federated analytics across distributed institutions —<br>
+  Privacy-preserving, federated analytics across distributed institutions:<br>
   the components that run at a node, alongside the central <a href="https://github.com/PrivateAIM/hub">Hub</a>.
 </p>
 
@@ -29,7 +29,7 @@
 ---
 
 FLAME Node is the home of the **node-side** services for **[FLAME](https://privateaim.net)**
-([PrivateAIM](https://privateaim.net)) — a privacy-preserving analytics infrastructure that
+([PrivateAIM](https://privateaim.net)), a privacy-preserving analytics infrastructure that
 runs distributed computations across institutional boundaries without moving the underlying
 data. The services in this repo run at a **data station (node)** and are the counterpart to
 the central [Hub](https://github.com/PrivateAIM/hub).
@@ -42,7 +42,7 @@ TypeScript services under `apps/*`, shared libraries under `packages/*`, the sam
 > [!IMPORTANT]
 > **This monorepo holds only a _subset_ of the FLAME node-side services.** The data station
 > runs several components; this repo currently contains the new TypeScript
-> **messenger**. Other node-side components live in their own repositories and **may stay there** —
+> **messenger**. Other node-side components live in their own repositories and **may stay there**:
 > not everything is consolidated into this monorepo.
 
 ## Services
@@ -52,14 +52,14 @@ architecture as the Hub backend services.
 
 | Service | Description |
 |---------|-------------|
-| **[server-messenger](apps/server-messenger)** 💬 | Node-side messenger — `flamesdk`-compatible container REST API, node-to-node end-to-end crypto, and local webhook delivery; relays to and pulls from the Hub durable mailbox. Replaces the legacy Java `node-message-broker` ([cutover runbook](docs/cutover-runbook.md)). |
+| **[server-messenger](apps/server-messenger)** 💬 | Node-side messenger: `flamesdk`-compatible container REST API, node-to-node end-to-end crypto, and local webhook delivery; relays to and pulls from the Hub durable mailbox. Replaces the legacy Java `node-message-broker` ([cutover runbook](docs/cutover-runbook.md)). |
 
 _Further node-side services may be added here over time; others may remain in their own repositories._
 
 ## Packages
 
 Shared, node-specific libraries live under [`packages/*`](packages). **None are published
-yet** — cross-cutting concerns (logging, DI base, HTTP helpers, domain types, the Hub
+yet**: cross-cutting concerns (logging, DI base, HTTP helpers, domain types, the Hub
 message client) come from the **published** `@privateaim/*` packages maintained in the
 [Hub repo](https://github.com/PrivateAIM/hub#packages), not from local copies. Node-specific
 shared kits will be added here as the service set grows.
@@ -103,19 +103,19 @@ Each service documents its own configuration and scripts in its `README.md`.
 
 ## Built With
 
-FLAME Node is built on the same stack as the Hub — open-source libraries maintained by the
+FLAME Node is built on the same stack as the Hub, using open-source libraries maintained by the
 same author:
 **[Authup](https://authup.org)** (identity &amp; access),
 **[Routup](https://github.com/routup/routup)** (HTTP routing),
 **[Hapic](https://github.com/tada5hi/hapic)** (HTTP clients), and
-**[validup](https://github.com/tada5hi/validup)** (validation) —
+**[validup](https://github.com/tada5hi/validup)** (validation). It is
 orchestrated with [Nx](https://nx.dev), built with [tsdown](https://github.com/rolldown/tsdown),
 and tested with [Vitest](https://vitest.dev). It consumes the published
 `@privateaim/*` domain &amp; server kits from the Hub.
 
 ## Documentation
 
-- **[AGENTS.md](AGENTS.md)** — repo guide, with the detailed [`.agents/*`](.agents)
+- **[AGENTS.md](AGENTS.md)**: repo guide, with the detailed [`.agents/*`](.agents)
   references ([structure](.agents/structure.md), [architecture](.agents/architecture.md),
   [testing](.agents/testing.md), [conventions](.agents/conventions.md)).
 - Each service has its own `README.md`.
@@ -127,7 +127,7 @@ working plans (Plan 013) and roadmap issue #1710.
 
 Contributions follow the same conventions as the Hub: **[Conventional Commits](https://www.conventionalcommits.org/)**,
 ESLint, and the hexagonal architecture described in [`.agents/conventions.md`](.agents/conventions.md).
-Versioning and changelogs are owned by release-please — do not hand-edit them.
+Versioning and changelogs are owned by release-please; do not hand-edit them.
 
 ## Credits
 

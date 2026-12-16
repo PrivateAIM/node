@@ -8,7 +8,7 @@
 
 <p align="center">
   <b>The node-side messenger for the FLAME platform.</b><br>
-  Container-facing REST API, end-to-end crypto, and local delivery — relaying to the Hub durable mailbox.
+  Container-facing REST API, end-to-end crypto, and local delivery, relaying to the Hub durable mailbox.
 </p>
 
 <p align="center">
@@ -25,20 +25,20 @@
 
 ---
 
-Part of the **[FLAME Node](https://github.com/PrivateAIM/node)** monorepo — node-side (data-station)
+Part of the **[FLAME Node](https://github.com/PrivateAIM/node)** monorepo: node-side (data-station)
 services for the [PrivateAIM](https://privateaim.net) platform, alongside the central [Hub](https://github.com/PrivateAIM/hub).
 
-A thin TypeScript service — the successor to the legacy Java `node-message-broker` — that owns only:
+A thin TypeScript service, the successor to the legacy Java `node-message-broker`. It owns only:
 
-1. **Container-facing REST API** — the SDK-compatible surface the FLAME `flamesdk`
+1. **Container-facing REST API**: the SDK-compatible surface the FLAME `flamesdk`
    talks to (auth: the analysis presents its Hub Authup token, `KEYCLOAK_TOKEN`).
-2. **End-to-end crypto** — encrypt outbound / decrypt inbound (node-to-node ECDH +
+2. **End-to-end crypto**: encrypt outbound / decrypt inbound (node-to-node ECDH +
    AES-256-GCM via `@privateaim/kit`'s `crypto/message`; per-message HKDF). The Hub
    only ever sees ciphertext.
-3. **Hub link** — REST `send` / `pull` / `ack` against the Hub durable mailbox via
+3. **Hub link**: REST `send` / `pull` / `ack` against the Hub durable mailbox via
    `@privateaim/messenger-http-kit`, plus the SSE wakeup stream that triggers pulls.
-4. **Local delivery** — webhook fan-out to the analysis container.
-5. **Node-side analysis policy** — capability check (`ANALYSIS_SELF_MESSAGE_BROKER_USE`)
+4. **Local delivery**: webhook fan-out to the analysis container.
+5. **Node-side analysis policy**: capability check (`ANALYSIS_SELF_MESSAGE_BROKER_USE`)
    + participant resolution via server-core.
 
 Durability and routing live in the **Hub** messenger; this service is an encrypt/decrypt
@@ -57,9 +57,9 @@ pull:    Messenger ──GET /messages (after, long-poll)──▶ Hub
 deliver: Messenger ──[open, decrypt]──▶ webhook POST to the analysis container
 ```
 
-- **Send** — resolve the analysis participants (server-core), seal the payload **once per
+- **Send**: resolve the analysis participants (server-core), seal the payload **once per
   recipient** under that node's ECDH public key, and relay one Hub message per recipient.
-- **Inbound** — a payload-free wakeup (or the long-poll fallback) triggers a pull; each
+- **Inbound**: a payload-free wakeup (or the long-poll fallback) triggers a pull; each
   message's **sender** node key is resolved, the frame is decrypted, and the plaintext is
   fanned out verbatim to the analysis's registered webhooks, then acked (delete-on-ack,
   at-least-once). A message whose webhook fails is retried with a growing delay and dropped
@@ -68,11 +68,11 @@ deliver: Messenger ──[open, decrypt]──▶ webhook POST to the analysis c
   The same holds while server-core is unreachable. Waiting messages do not hold up those of
   other analyses, however many there are. This needs a Hub of version 0.24.1 or later; with an
   older one, 100 waiting messages block the node's mailbox.
-- **Stop** — the orchestrator's `DELETE` without a body marks the analysis as stopped. Messages
+- **Stop**: the orchestrator's `DELETE` without a body marks the analysis as stopped. Messages
   sent before it are dropped, so a later run of the analysis does not read them. This compares
   the node's clock with the Hub's, so keep both synchronized. The orchestrator also stops and
   starts an analysis whose container is stuck; what peers sent until then is dropped as well.
-- **Crypto** — node-to-node ECDH (P-256) + per-message HKDF + AES-256-GCM via
+- **Crypto**: node-to-node ECDH (P-256) + per-message HKDF + AES-256-GCM via
   `@privateaim/kit`. `analysisId` is bound into the HKDF `info` on both `seal` and `open`,
   so a relabelled `metadata.analysisId` fails to decrypt rather than mis-routing.
 
@@ -88,18 +88,18 @@ The surface is kept compatible with the FLAME `flamesdk` (verified against
 |---|---|---|
 | `POST /analyses/:id/messages` | `{ recipients: string[] /* node ids */, message: <JSON> }` | `202`, empty |
 | `POST /analyses/:id/messages/broadcast` | `{ message: <JSON> }` | `202`, empty |
-| `GET /analyses/:id/participants` | — | `[{ nodeId, nodeType }]` (bare array) |
-| `GET /analyses/:id/participants/self` | — | `{ nodeId, nodeType }` (`404` if absent) |
+| `GET /analyses/:id/participants` | none | `[{ nodeId, nodeType }]` (bare array) |
+| `GET /analyses/:id/participants/self` | none | `{ nodeId, nodeType }` (`404` if absent) |
 | `POST /analyses/:id/messages/subscriptions` | `{ webhookUrl }` | registered subscription |
-| `GET /analyses/:id/messages/subscriptions` | — | `{ data, meta: { total } }` |
+| `GET /analyses/:id/messages/subscriptions` | none | `{ data, meta: { total } }` |
 | `DELETE /analyses/:id/messages/subscriptions` | `{ webhookUrl }` | unregistered |
 | `DELETE /analyses/:id/messages/subscriptions` | none | `204`, the analysis stopped: every subscription removed, messages sent so far dropped |
-| `GET /livez` | — | liveness: `200`, or `503` until startup finished (unauthenticated) |
-| `GET /readyz` | — | readiness: `503` until startup finished and from SIGTERM/SIGINT on (unauthenticated) |
-| `GET /healthz` | — | alias of `GET /livez`, kept for existing probes |
-| `GET /actuator/health` | — | `{ "status": "UP" }`, the Java broker's path, until PrivateAIM/node#56 |
+| `GET /livez` | none | liveness: `200`, or `503` until startup finished (unauthenticated) |
+| `GET /readyz` | none | readiness: `503` until startup finished and from SIGTERM/SIGINT on (unauthenticated) |
+| `GET /healthz` | none | alias of `GET /livez`, kept for existing probes |
+| `GET /actuator/health` | none | `{ "status": "UP" }`, the Java broker's path, until PrivateAIM/node#56 |
 
-`message` is an opaque JSON payload relayed verbatim — the SDK round-trips its own envelope
+`message` is an opaque JSON payload relayed verbatim: the SDK round-trips its own envelope
 (`meta.id`, `sender`, …) inside it; the messenger never mints ids or wraps the payload. Inbound
 delivery is **webhook-push only** (no pull endpoint). Request bodies must be JSON (`415`
 otherwise) and are validated with validup + zod. A `message` over 49089 bytes of
@@ -119,11 +119,11 @@ Hub's limit. Exchange larger data through the storage service (`send_intermediat
 | `CLIENT_ID`         | `system`                    | Node client id (outbound `client_credentials`)       |
 | `CLIENT_SECRET`     | `start123`                  | Node client secret                                   |
 | `REALM`             | `master`                    | Node client realm                                    |
-| `NODE_PRIVATE_KEY`  | —                           | Operator-held P-256 private key: PEM, or PEM encoded as hex. Any other key fails the startup |
+| `NODE_PRIVATE_KEY`  | none                        | Operator-held P-256 private key: PEM, or PEM encoded as hex. Any other key fails the startup |
 | `WRITABLE_DIRECTORY_PATH` | `writable`           | Directory of the SQLite file with the webhook subscriptions; must survive a restart |
-| `HTTP_PROXY`, `HTTPS_PROXY` | —                  | Proxy URL, including `http://`, for requests to the Hub, server-core and Authup. Webhooks never use it |
-| `NO_PROXY`          | —                           | Hosts requested directly: names, `.suffix`, `*.suffix`, single addresses, comma-separated. CIDR ranges are ignored |
-| `NODE_EXTRA_CA_CERTS` | —                         | PEM file with additional trusted CAs. Certificates are always verified |
+| `HTTP_PROXY`, `HTTPS_PROXY` | none               | Proxy URL, including `http://`, for requests to the Hub, server-core and Authup. Webhooks never use it |
+| `NO_PROXY`          | none                        | Hosts requested directly: names, `.suffix`, `*.suffix`, single addresses, comma-separated. CIDR ranges are ignored |
+| `NODE_EXTRA_CA_CERTS` | none                      | PEM file with additional trusted CAs. Certificates are always verified |
 
 ## Container image
 
@@ -145,9 +145,9 @@ npm run cli -- start
 ```
 src/
 ├── core/              # ports + domain logic (no infra imports)
-│   ├── hub/           #   IHubClient — send / pull / ack / onWakeup
-│   ├── crypto/        #   ICryptoService — seal / open
-│   ├── delivery/      #   DeliveryService — fan-out over the subscription store + webhook sender ports
+│   ├── hub/           #   IHubClient: send / pull / ack / onWakeup
+│   ├── crypto/        #   ICryptoService: seal / open
+│   ├── delivery/      #   DeliveryService: fan-out over the subscription store + webhook sender ports
 │   ├── analysis/      #   participant resolver + analysis-scope policy
 │   ├── authz/         #   capability-check gateway port
 │   ├── messaging/     #   outbound send / broadcast orchestration
@@ -160,7 +160,7 @@ src/
 │   ├── core/          #   server-core participant resolver
 │   ├── authz/         #   Authup permission gateway + provider
 │   └── delivery/      #   SQLite subscription store, webhook sender
-└── app/               # orchestration — builder, factory, DI modules
+└── app/               # orchestration: builder, factory, DI modules
     └── modules/       #   config · hub · crypto · delivery · core-client · components · http
 ```
 
