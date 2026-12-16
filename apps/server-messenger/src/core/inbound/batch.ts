@@ -65,6 +65,15 @@ export class InboundBatchProcessor {
     /** analyses a batch is working on; a later batch leaves their messages alone */
     protected readonly busy = new Set<string>();
 
+    /**
+     * analyses with messages left alone because they were busy. Their later messages are left
+     * alone too until the mailbox is read from the start again, which keeps them in order.
+     */
+    protected readonly behind = new Set<string>();
+
+    /** when the mailbox was last read from the start */
+    protected readSince = 0;
+
     protected readonly now: () => number;
 
     /** messages dead-lettered (acked to drop) — exposed for metrics/observability */
@@ -95,21 +104,70 @@ export class InboundBatchProcessor {
         this.forgetStale();
 
         const groups = Map.groupBy(messages, (message) => message.metadata?.analysisId ?? '');
+
+        for (const analysisId of groups.keys()) {
+            if (this.busy.has(analysisId)) {
+                this.behind.add(analysisId);
+            }
+        }
+
         const acked = await Promise.all([...groups]
-            .filter(([analysisId]) => !this.busy.has(analysisId))
+            .filter(([analysisId]) => !this.behind.has(analysisId))
             .map(([analysisId, group]) => this.processAnalysis(analysisId, group, signal)));
 
         return acked.flat();
     }
 
+    /** Announce that the next batch starts at the oldest message of the mailbox. */
+    startReading(): void {
+        this.readSince = this.now();
+        this.behind.clear();
+    }
+
+    /** Whether messages handed over so far are still worked on or left unacked. */
+    get hasUnfinished(): boolean {
+        return this.held.size > 0 || this.busy.size > 0 || this.behind.size > 0;
+    }
+
+    /**
+     * Milliseconds until a message left behind should be read again, `Infinity` without one.
+     * A retry already due at the last {@link startReading} does not count: its message was
+     * tried since then, or it left the mailbox.
+     */
+    getRereadDelay(): number {
+        const now = this.now();
+        let dueAt = Infinity;
+
+        if (this.busy.size > 0) {
+            // it may fail, or finish and leave later messages to read
+            dueAt = now + RETRY_BASE_MS;
+        }
+
+        const isBehindFree = [...this.behind].some((analysisId) => !this.busy.has(analysisId));
+
+        if (isBehindFree) {
+            dueAt = now;
+        }
+
+        for (const { retryAt } of this.held.values()) {
+            if (retryAt > this.readSince) {
+                dueAt = Math.min(dueAt, retryAt);
+            }
+        }
+
+        return Math.max(0, dueAt - now);
+    }
+
     /** Milliseconds until the first of these messages can be worked on; 0 when one can now. */
     getRetryDelay(messages: Message[]): number {
         const now = this.now();
-        const delays = messages.map((message) => (
-            this.busy.has(message.metadata?.analysisId ?? '') ?
+        const delays = messages.map((message) => {
+            const analysisId = message.metadata?.analysisId ?? '';
+
+            return this.busy.has(analysisId) || this.behind.has(analysisId) ?
                 RETRY_BASE_MS :
-                (this.held.get(message.id)?.retryAt ?? now) - now
-        ));
+                (this.held.get(message.id)?.retryAt ?? now) - now;
+        });
 
         return Math.max(0, Math.min(...delays));
     }

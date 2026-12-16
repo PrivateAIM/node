@@ -5,7 +5,12 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
+import {
+    generateKeyPairSync,
+    randomUUID,
+    randomUUIDv7,
+    sign,
+} from 'node:crypto';
 import type { KeyObject } from 'node:crypto';
 import http from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -16,6 +21,7 @@ import { FakeHTTPError } from './fake-http-error.ts';
 
 const MAX_FIELD_BYTES = 65_535;
 const MAX_RECIPIENTS = 100;
+const MAX_PULL_LIMIT = 100;
 
 export type FakeNode = {
     id: string, 
@@ -67,6 +73,12 @@ export class FakePlatform {
     sent: Message[] = [];
 
     streamsOpened = 0;
+
+    /** a Hub before 0.24.1 mints UUIDv4 ids, orders by arrival and ignores `after` */
+    legacy = false;
+
+    /** `GET /messages` requests answered so far */
+    pulls = 0;
 
     url = '';
 
@@ -255,13 +267,17 @@ export class FakePlatform {
         stream.write(`event: messagePending\ndata: ${JSON.stringify({ recipient: { type: 'client', id: clientId } })}\n\n`);
     }
 
+    protected createMessageId(): string {
+        return this.legacy ? randomUUID() : randomUUIDv7();
+    }
+
     protected accept(senderId: string, input: SendMessageRequest): string[] {
         if (Buffer.byteLength(String(input.data)) > MAX_FIELD_BYTES || input.recipients.length > MAX_RECIPIENTS) {
             throw new FakeHTTPError(400, 'over a limit');
         }
 
         const messages = input.recipients.map((recipient) => ({
-            id: randomUUID(),
+            id: this.createMessageId(),
             senderType: 'client',
             senderId,
             recipientType: recipient.type,
@@ -290,9 +306,19 @@ export class FakePlatform {
     }
 
     protected async pull(clientId: string, query: URLSearchParams, response: ServerResponse): Promise<Message[]> {
-        const find = () => this.mailbox
-            .filter((message) => message.recipientId === clientId)
-            .slice(0, Number(query.get('limit') ?? 50));
+        const after = this.legacy ? '' : (query.get('after') ?? '');
+        const find = () => {
+            const messages = this.mailbox.filter((message) => message.recipientId === clientId && message.id > after);
+
+            if (!this.legacy) {
+                messages.sort((a, b) => (a.id < b.id ? -1 : 1));
+            }
+
+            return messages.slice(0, Math.min(Number(query.get('limit') ?? 50), MAX_PULL_LIMIT));
+        };
+
+        this.pulls += 1;
+
         const deadline = Date.now() + Number(query.get('wait') ?? 0);
 
         while (find().length === 0 && Date.now() < deadline && !response.destroyed) {

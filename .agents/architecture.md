@@ -23,7 +23,7 @@ durable mailbox. It is **analysis-aware** (unlike the Hub).
 ```
 send:    Container ──REST──▶ Node Messenger ──[encrypt per recipient, analysisId-bound HKDF]──▶ Hub /messages (durable)
 notify:  Hub ──SSE "messagePending" (payload-free)──▶ Node Messenger   (long-poll pull is the fallback)
-pull:    Node Messenger ──GET /messages (cursor, long-poll)──▶ Hub
+pull:    Node Messenger ──GET /messages (after, long-poll)──▶ Hub
 deliver: Node Messenger ──[decrypt]──▶ webhook POST to the analysis container
 ```
 
@@ -66,9 +66,13 @@ deliver → ack batch step in `core/inbound`, run by the `inbound-delivery` hubw
 
 ### Delivery
 
-- The Hub answers unacked messages on every pull, oldest first and without parking it. The
-  batch processor therefore skips messages whose retry is not due, and the loop waits when only
-  such messages are left.
+- While messages are left unacked, pulls read past them with `after` (the last message id), so they
+  hide nothing, and start at the oldest again for a retry and at least every 10 s. Never page with
+  `after` alone: the Hub can store a message late with a smaller id, which `after` never returns.
+- Only UUIDv7 ids are read past. Messages of a Hub before 0.24.1 have others; with those the loop
+  waits until a retry is due.
+- Messages skipped because their analysis is busy hold back the later ones of that analysis until
+  the next read from the start, which keeps them in order.
 - Only webhook failures count toward the drop limit. A message without a subscriber (peers send
   before this node's container has subscribed) or without a reachable server-core is held (#60).
 - Analyses are processed concurrently and the loop does not wait for a slow one, so a hanging

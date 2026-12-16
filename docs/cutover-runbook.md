@@ -14,7 +14,8 @@ cannot exchange messages, and nothing reports the loss:
 
 Coordinator:
 
-- [ ] The Hub runs 0.23.0 or later.
+- [ ] The Hub runs 0.24.1 or later, for at least 24 hours. With an older one, or with messages from
+      before its upgrade, 100 messages waiting for one analysis block the node's other analyses.
 - [ ] `ghcr.io/privateaim/node` and the `flame-node` chart using it are released, and a pilot between
       two nodes passed: messages both ways, a broker restart during an analysis, analysis stop.
 - [ ] Every registered node key is on P-256 (below).

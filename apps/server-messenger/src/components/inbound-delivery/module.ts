@@ -8,12 +8,10 @@
 import type { Message } from '@privateaim/messenger-kit';
 import type { IScheduledComponent, IntervalComponentHandlerContext, IntervalResult } from 'hubwire';
 import { defineIntervalComponent } from 'hubwire';
+import { MailboxReader } from './reader.ts';
 import type { InboundDeliveryComponentContext, InboundDeliveryPhase } from './types.ts';
 
-/**
- * The Hub's maximum. A pull always answers the oldest messages first and has no cursor, so
- * this many messages waiting for a subscriber or a retry hide the ones behind them.
- */
+/** The Hub's maximum. */
 const DEFAULT_PULL_LIMIT = 100;
 const DEFAULT_WAIT_MS = 20_000;
 const DEFAULT_ERROR_BACKOFF_MS = 1_000;
@@ -42,6 +40,7 @@ export function createInboundDeliveryComponent(ctx: InboundDeliveryComponentCont
     const limit = ctx.pullLimit ?? DEFAULT_PULL_LIMIT;
     const waitMs = ctx.waitMs ?? DEFAULT_WAIT_MS;
     const errorBackoffMs = ctx.errorBackoffMs ?? DEFAULT_ERROR_BACKOFF_MS;
+    const reader = new MailboxReader(ctx.processor, { limit, waitMs });
 
     let phase: InboundDeliveryPhase = 'idle';
     let wokenUp = false;
@@ -71,7 +70,7 @@ export function createInboundDeliveryComponent(ctx: InboundDeliveryComponentCont
             let messages: Message[];
 
             try {
-                ({ messages } = await ctx.hub.pull({ limit, wait: waitMs }, { signal: context.signal }));
+                ({ messages } = await ctx.hub.pull(reader.next(), { signal: context.signal }));
             } catch (error) {
                 // stop(): the loop ends, nothing to report
                 if (context.signal.aborted) {
@@ -84,15 +83,17 @@ export function createInboundDeliveryComponent(ctx: InboundDeliveryComponentCont
             phase = 'processing';
             wokenUp = false;
 
+            const isPast = reader.advance(messages);
+
             if (messages.length === 0) {
                 return { delayMs: NEXT_PASS_DELAY_MS };
             }
 
             await process(messages);
 
-            // 0 unless every message is held or being worked on. The Hub answers those without
-            // parking the pull, so wait until one is due or a wakeup announces a new message.
-            const delay = wokenUp ? 0 : ctx.processor.getRetryDelay(messages);
+            // The next pull answers messages it could not read past again, without parking. Wait
+            // until one of them is due or a wakeup announces a new message.
+            const delay = isPast || wokenUp ? 0 : ctx.processor.getRetryDelay(messages);
 
             return { delayMs: Math.max(NEXT_PASS_DELAY_MS, Math.min(delay, MAX_RETRY_WAIT_MS)) };
         } finally {

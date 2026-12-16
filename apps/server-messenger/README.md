@@ -53,7 +53,7 @@ interprets it.
 ```
 send:    Container ──REST──▶ Messenger ──[seal per recipient, analysisId-bound]──▶ Hub /messages
 notify:  Hub ──SSE "messagePending" (payload-free)──▶ Messenger        (long-poll pull is the fallback)
-pull:    Messenger ──GET /messages (cursor, long-poll)──▶ Hub
+pull:    Messenger ──GET /messages (after, long-poll)──▶ Hub
 deliver: Messenger ──[open, decrypt]──▶ webhook POST to the analysis container
 ```
 
@@ -65,7 +65,9 @@ deliver: Messenger ──[open, decrypt]──▶ webhook POST to the analysis c
   at-least-once). A message whose webhook fails is retried with a growing delay and dropped
   after 10 attempts (about 8.5 minutes). A message for an analysis without a subscription is
   not dropped: it waits in the Hub until the container subscribes or it expires (24 hours).
-  The same holds while server-core is unreachable.
+  The same holds while server-core is unreachable. Waiting messages do not hold up those of
+  other analyses, however many there are. This needs a Hub of version 0.24.1 or later; with an
+  older one, 100 waiting messages block the node's mailbox.
 - **Stop** — the orchestrator's `DELETE` without a body marks the analysis as stopped. Messages
   sent before it are dropped, so a later run of the analysis does not read them. This compares
   the node's clock with the Hub's, so keep both synchronized. The orchestrator also stops and

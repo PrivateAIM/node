@@ -5,6 +5,7 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { randomUUID } from 'node:crypto';
 import {
     describe,
     expect,
@@ -22,6 +23,7 @@ import {
     SENDER,
     inboundMessage,
 } from '../core/inbound/fixtures.ts';
+import { FakeMailboxHubClient } from './fake-mailbox-hub.ts';
 import { FakeParticipantResolver } from '../core/messaging/fake-participant-resolver.ts';
 
 /**
@@ -30,8 +32,13 @@ import { FakeParticipantResolver } from '../core/messaging/fake-participant-reso
  */
 const NEVER_MS = 60_000;
 
-function setup(options: { waitMs?: number, errorBackoffMs?: number } = {}) {
-    const hub = new FakeInboundHubClient();
+function setup<T extends FakeInboundHubClient = FakeInboundHubClient>(options: {
+    waitMs?: number,
+    errorBackoffMs?: number,
+    pullLimit?: number,
+    hub?: T
+} = {}) {
+    const hub = (options.hub ?? new FakeInboundHubClient()) as T;
     const crypto = new FakeInboundCryptoService();
     const resolver = new FakeParticipantResolver();
     const delivery = new FakeDeliveryService();
@@ -52,6 +59,7 @@ function setup(options: { waitMs?: number, errorBackoffMs?: number } = {}) {
     const component = createInboundDeliveryComponent({
         hub,
         processor,
+        pullLimit: options.pullLimit,
         waitMs: options.waitMs ?? 50,
         errorBackoffMs: options.errorBackoffMs ?? 5,
     });
@@ -266,5 +274,109 @@ describe('components/inbound-delivery', () => {
         hanging.resolve();
         await settling;
         expect(hub.acked).toContainEqual(['msg-1']);
+    });
+
+    describe('reading past unacked messages', () => {
+        /** a UUIDv7 of the given millisecond */
+        function idAt(time: number): string {
+            return `01900000-${time.toString(16).padStart(4, '0')}-7000-8000-000000000000`;
+        }
+
+        function message(id: string, analysisId: string) {
+            return inboundMessage({ id, metadata: { analysisId } });
+        }
+
+        function setupMailbox(pullLimit: number) {
+            const context = setup({
+                hub: new FakeMailboxHubClient(), 
+                waitMs: 200, 
+                pullLimit, 
+            });
+
+            context.resolver.participantsByAnalysis.set('a2', [SELF, SENDER]);
+
+            return context;
+        }
+
+        it('starts every pull at the oldest message while nothing is left unacked', async () => {
+            const { hub, component } = setupMailbox(2);
+
+            hub.mailbox = Array.from({ length: 5 }, (_, i) => message(idAt(i), 'a1'));
+            void component.start();
+
+            await vi.waitFor(() => {
+                expect(hub.mailbox).toEqual([]);
+            });
+            await shutdown(component);
+
+            expect(hub.queries.every((query) => query.after === undefined)).toBe(true);
+        });
+
+        it('delivers a message stored with a smaller id than one already read', async () => {
+            const {
+                hub, 
+                delivery, 
+                component, 
+            } = setupMailbox(2);
+            const late = idAt(0);
+
+            delivery.unsubscribed.add('a1');
+            hub.mailbox = Array.from({ length: 3 }, (_, i) => message(idAt(i + 1), 'a1'));
+            void component.start();
+            await vi.waitFor(() => {
+                expect(hub.queries.some((query) => query.after === hub.mailbox[2]!.id)).toBe(true);
+            });
+
+            hub.mailbox.push(message(late, 'a2'));
+            await vi.waitFor(() => {
+                expect(delivery.delivered).toHaveLength(1);
+            }, { timeout: 3_000 });
+            await shutdown(component);
+        });
+
+        it('keeps the order of an analysis whose webhook is slow', async () => {
+            const {
+                hub, 
+                crypto, 
+                delivery, 
+                component, 
+            } = setupMailbox(1);
+            const slow = Promise.withResolvers<void>();
+
+            hub.mailbox = Array.from({ length: 4 }, (_, i) => {
+                crypto.plaintextByPayload.set(`slow-${i}`, String(i));
+
+                return { ...message(idAt(i), 'a1'), data: `slow-${i}` };
+            });
+            delivery.hangAnalyses.set('a1', slow.promise);
+            void component.start();
+            setTimeout(slow.resolve, 800);
+
+            await vi.waitFor(() => {
+                expect(delivery.delivered).toHaveLength(4);
+            }, { timeout: 4_000 });
+            await shutdown(component);
+
+            expect(delivery.delivered.map((entry) => entry.message)).toEqual([0, 1, 2, 3]);
+        });
+
+        it('does not read past ids that are not ordered by time', async () => {
+            const {
+                hub, 
+                delivery, 
+                component, 
+            } = setupMailbox(2);
+
+            delivery.unsubscribed.add('a1');
+            hub.mailbox = Array.from({ length: 3 }, () => message(randomUUID(), 'a1'));
+            void component.start();
+
+            await vi.waitFor(() => {
+                expect(hub.queries.length).toBeGreaterThan(1);
+            }, { timeout: 3_000 });
+            await shutdown(component);
+
+            expect(hub.queries.every((query) => query.after === undefined)).toBe(true);
+        });
     });
 });

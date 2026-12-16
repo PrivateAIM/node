@@ -293,6 +293,56 @@ describe('two nodes exchanging messages', () => {
         await vi.waitFor(() => expect(platform.streamsOpened).toBe(4), { timeout: 8_000 });
     }, 10_000);
 
+    describe('with more held messages than one pull returns', () => {
+        const otherAnalysisId = randomUUID();
+
+        beforeEach(async () => {
+            platform.analyses.set(otherAnalysisId, ANALYSIS_CLIENT);
+            await b.request('POST', `/analyses/${otherAnalysisId}/messages/subscriptions`, { webhookUrl: b.container.url });
+
+            // nobody on b subscribed to `analysisId`
+            for (let i = 0; i < 120; i++) {
+                await a.request('POST', messages, { recipients: [b.id], message: i });
+            }
+        });
+
+        it('delivers the messages of another analysis behind them', async () => {
+            await a.request('POST', `/analyses/${otherAnalysisId}/messages`, { recipients: [b.id], message: 'other' });
+
+            await vi.waitFor(() => expect(b.container.received).toEqual(['other']), { timeout: 3_000 });
+            expect(platform.mailbox).toHaveLength(120);
+        });
+
+        it('does not pull in a tight loop', async () => {
+            const before = platform.pulls;
+
+            await new Promise((resolve) => {
+                setTimeout(resolve, 2_000);
+            });
+            expect(platform.pulls - before).toBeLessThan(30);
+        });
+
+        it('delivers all of them once the container subscribes', { timeout: 60_000 }, async () => {
+            await subscribe(b);
+
+            await vi.waitFor(() => expect(platform.mailbox).toEqual([]), { timeout: 45_000 });
+            expect(new Set(b.container.received).size).toBe(120);
+            expect(b.container.received).toHaveLength(120);
+        });
+    });
+
+    it('delivers messages of a Hub that ignores `after`', async () => {
+        platform.legacy = true;
+        await a.request('POST', messages, { recipients: [b.id], message: 'early' });
+        await new Promise((resolve) => {
+            setTimeout(resolve, 300);
+        });
+        await subscribe(b);
+
+        await vi.waitFor(() => expect(b.container.received).toEqual(['early']), { timeout: 5_000 });
+        await vi.waitFor(() => expect(platform.mailbox).toEqual([]));
+    });
+
     it('refuses an oversized message and sends nothing', async () => {
         const response = await a.request('POST', messages, { recipients: [b.id], message: 'x'.repeat(MESSAGE_MAX_BYTES) });
 
