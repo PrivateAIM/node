@@ -46,7 +46,8 @@ export interface IAnalysisClientLookup {
  * existing analysis-node API. Cacheable; kept off the Hub's hot path.
  */
 export interface IParticipantResolver {
-    resolve(analysisId: string): Promise<AnalysisParticipant[]>;
+    /** `refresh` asks server-core again instead of answering from the cache. */
+    resolve(analysisId: string, options?: { refresh?: boolean }): Promise<AnalysisParticipant[]>;
 
     resolveSelf(analysisId: string): Promise<AnalysisParticipant | undefined>;
 }

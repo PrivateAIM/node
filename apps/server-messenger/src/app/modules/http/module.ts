@@ -6,26 +6,25 @@
  */
 
 import type { IContainer } from 'eldin';
-import type { IModule, ModuleDependency } from 'orkos';
+import type { IModule } from 'orkos';
+import { TokenVerifier } from '@authup/server-adapter-kit';
+import { Client } from 'hapic';
 import { App, defineCoreHandler, serve } from 'routup';
 import {
-    AuthupClientInjectionKey,
     EnvironmentName,
+    HTTPClientTimeout,
     Health,
     HealthInjectionKey,
     LoggerInjectionKey,
-    RedisClientInjectionKey,
     createHealthLogObserver,
 } from '@privateaim/server-kit';
 import {
-    createAuthupTokenCache,
-    createAuthupTokenVerifier,
     mountDecoratorsMiddleware,
     mountErrorMiddleware,
     mountHealthRoutes,
     mountMiddlewares,
 } from '@privateaim/server-http-kit';
-import { AuthupPermissionGateway } from '../../../adapters/authz/index.ts';
+import { TokenPermissionGateway } from '../../../adapters/authz/index.ts';
 import { createPermissionEvaluatorFactory } from '../../../adapters/http/middleware/index.ts';
 import { ConfigInjectionKey } from '../config/constants.ts';
 import { createControllers } from './controller.ts';
@@ -35,15 +34,10 @@ import { HTTPInjectionKey } from './constants.ts';
 export class HTTPModule implements IModule {
     readonly name = 'http';
 
-    // `hub`, `crypto`, `delivery` + `coreClient` register the ports the controllers resolve
-    // (hub, crypto, delivery, participant resolver, analysis lookup). `authupClient` is optional so
-    // partial builds (e.g. tests) still work; when present it must set up before HTTP so
-    // the authorization middleware + permission evaluator run.
-    readonly dependencies: (string | ModuleDependency)[] = ['config', 'hub', 'crypto', 'delivery', 'coreClient', { name: 'authupClient', optional: true }];
+    // the ports the controllers resolve (hub, crypto, delivery, participant resolver, analysis lookup)
+    readonly dependencies: string[] = ['config', 'hub', 'crypto', 'delivery', 'coreClient'];
 
     private instance: HTTPServer | undefined;
-
-    private disposeTokenCache: (() => void) | undefined;
 
     async setup(container: IContainer): Promise<void> {
         const config = container.resolve(ConfigInjectionKey);
@@ -73,57 +67,37 @@ export class HTTPModule implements IModule {
             return report;
         }));
 
+        // Path of the Java broker, still called by node-hub-api-adapter. Removal: PrivateAIM/node#56
+        app.get('/actuator/health', defineCoreHandler(async (event) => {
+            const report = await health.checkLiveness();
+
+            event.response.status = report.healthy ? 200 : 503;
+            event.response.headers.set('cache-control', 'no-store');
+
+            return { status: report.healthy ? 'UP' : 'DOWN' };
+        }));
+
         const controllers = createControllers(container);
 
-        const authupResult = container.tryResolve(AuthupClientInjectionKey);
-        const redisResult = container.tryResolve(RedisClientInjectionKey);
-
-        // token-verification results are cached in Redis when available (on a dedicated,
-        // bounded client), else in process memory.
-        const tokenCache = createAuthupTokenCache({
-            redis: redisResult.success ? redisResult.data : undefined,
-            onError: (error) => logger.warn(`Token cache: ${error.message}`),
-        });
-
-        this.disposeTokenCache = tokenCache.dispose;
-
-        // Capabilities evaluate against Authup over HTTP (permission-evaluator factory below),
-        // not against the authorization catalog. Skipped in tests, where no Authup client is
-        // reachable.
-        const overrideEvaluator = authupResult.success && !isTestEnvironment;
-
-        const tokenVerifier = createAuthupTokenVerifier({
-            baseURL: config.authupURL,
-            client: {
-                id: config.clientId,
-                secret: config.clientSecret,
-                realm: config.realm,
-            },
-            cache: tokenCache.cache,
-        });
+        // Container tokens are verified locally against the key of the realm that signed them
+        // (`/jwks`): Authup answers introspection only to a client allowed to introspect, and
+        // the node client is not. `iss` is not compared: the key is always read from this Authup,
+        // whose configured public URL may differ from the one used here. Capabilities are checked with the caller's own token.
+        const tokenVerifier = new TokenVerifier({ baseURL: config.authupURL });
+        const authupClient = new Client({ baseURL: config.authupURL, timeout: HTTPClientTimeout.SERVICE });
+        const permissionGateway = new TokenPermissionGateway({ client: authupClient });
 
         mountMiddlewares(app, {
             basic: true,
             cors: true,
             prometheus: !isTestEnvironment,
             // with a trustProxy that cannot be forged (false, a hop count or an allowlist)
-            // this also caps failed authentications per address before introspection
+            // this also caps failed authentications per address before token verification
             rateLimit: isTestEnvironment ? false : { trustProxy: config.trustProxy },
-            // with an evaluator factory the middleware reads no catalog and needs no client;
-            // `authupResult.success` is repeated so TypeScript narrows `authupResult.data`
-            authorization: overrideEvaluator && authupResult.success ?
-                {
-                    redisClient: redisResult.success ? redisResult.data : undefined,
-                    tokenVerifier,
-                    permissionEvaluator: createPermissionEvaluatorFactory(
-                        new AuthupPermissionGateway({ client: authupResult.data }),
-                    ),
-                } :
-                {
-                    authupClient: authupResult.success ? authupResult.data : undefined,
-                    redisClient: redisResult.success ? redisResult.data : undefined,
-                    tokenVerifier,
-                },
+            authorization: {
+                tokenVerifier,
+                permissionEvaluator: createPermissionEvaluatorFactory(permissionGateway),
+            },
             swagger: false,
         });
 
@@ -162,19 +136,7 @@ export class HTTPModule implements IModule {
         }
     }
 
-    /**
-     * Setup threw (e.g. the port is taken): teardown is skipped for this module, so
-     * release the token cache's dedicated Redis connection here.
-     */
-    async onError(): Promise<void> {
-        this.disposeTokenCache?.();
-        this.disposeTokenCache = undefined;
-    }
-
     async teardown(container: IContainer): Promise<void> {
-        this.disposeTokenCache?.();
-        this.disposeTokenCache = undefined;
-
         if (!this.instance) {
             return;
         }

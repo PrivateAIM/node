@@ -6,29 +6,76 @@
  */
 
 import type { Message } from '@privateaim/messenger-kit';
+import type { AnalysisParticipant } from '../analysis/index.ts';
+import { NoSubscriberError, WebhookDeliveryError } from '../delivery/index.ts';
 import { InboundProcessingError } from './errors.ts';
 import type { InboundBatchOptions, InboundDeliveryDeps } from './types.ts';
 
-const DEFAULT_MAX_ATTEMPTS = 5;
+/** With the backoff below, the last attempt runs about 8.5 minutes after the first. */
+const DEFAULT_MAX_ATTEMPTS = 10;
+
+const RETRY_BASE_MS = 1_000;
+
+const RETRY_MAX_MS = 5 * 60_000;
+
+/** A container may subscribe, or server-core return, at any moment, so waiting is checked more often. */
+const WAIT_MAX_MS = 30_000;
+
+/** The Hub's message lifetime: an entry this long overdue left the mailbox, even if the Hub was unreachable. */
+const HELD_STALE_MS = 24 * 60 * 60_000;
+
+type HeldMessage = {
+    /** failed webhook deliveries, counted toward `maxAttempts` */
+    attempts: number,
+    /** retries for any other reason, never counted toward `maxAttempts` */
+    waits: number,
+    /** delivered or dropped, only its ack failed: ack it again, never deliver it again */
+    done: boolean,
+    retryAt: number
+};
+
+function backoff(count: number, max: number): number {
+    return Math.min(RETRY_BASE_MS * 2 ** (count - 1), max);
+}
+
+function reasonOf(error: unknown): string {
+    return Error.isError(error) ? error.message : String(error);
+}
 
 /**
  * The inbound side of the messenger, one pulled batch at a time: resolve each message's
  * **sender** node key, decrypt it (S1), and fan it out to the analysis's local webhooks (S6).
  * When to pull is decided outside core (the `inbound-delivery` component).
  *
- * Delivery is delete-on-ack at-least-once: only successfully delivered messages are acked,
- * so a transient failure is retried on the next pull. A per-message failure (no
- * `analysisId`, unknown sender, decrypt/parse error) is isolated — logged and skipped, never
- * fatal to the batch — and left unacked for redelivery. The receiving SDK dedupes by its own
- * `meta.id`, so an occasional duplicate is harmless.
+ * Analyses are processed concurrently, so a webhook that hangs holds up its own analysis only.
+ * The messages of one analysis are tried in order, one at a time. One that is retried does not
+ * hold back later ones: a message its container always refuses would block the analysis.
+ *
+ * Delivery is delete-on-ack at-least-once. A message that is not acked stays in the Hub, which
+ * answers it on every pull; this class remembers when to try it again. The receiving SDK
+ * dedupes by its own `meta.id`, so an occasional duplicate is harmless.
  */
 export class InboundBatchProcessor {
     protected deps: InboundDeliveryDeps;
 
     protected maxAttempts: number;
 
-    /** transient-failure attempt counts, keyed by message id; cleared on success or drop */
-    protected readonly attempts = new Map<string, number>();
+    /** messages left unacked in the Hub, keyed by message id */
+    protected readonly held = new Map<string, HeldMessage>();
+
+    /** analyses a batch is working on; a later batch leaves their messages alone */
+    protected readonly busy = new Set<string>();
+
+    /**
+     * analyses with messages left alone because they were busy. Their later messages are left
+     * alone too until the mailbox is read from the start again, which keeps them in order.
+     */
+    protected readonly behind = new Set<string>();
+
+    /** when the mailbox was last read from the start */
+    protected readSince = 0;
+
+    protected readonly now: () => number;
 
     /** messages dead-lettered (acked to drop) — exposed for metrics/observability */
     protected dropped = 0;
@@ -38,6 +85,7 @@ export class InboundBatchProcessor {
     constructor(deps: InboundDeliveryDeps, options: InboundBatchOptions = {}) {
         this.deps = deps;
         this.maxAttempts = Math.max(1, options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS);
+        this.now = options.now ?? Date.now;
     }
 
     /** Count of messages dead-lettered (dropped via ack) so far — for metrics/tests. */
@@ -46,130 +94,334 @@ export class InboundBatchProcessor {
     }
 
     /**
-     * Decrypt and locally deliver a batch, returning the ids of the messages that were acked.
-     * The ack covers both successfully delivered messages and **dead-lettered** ones —
-     * permanent failures (no `analysisId`, unknown sender, decrypt/parse error) are dropped
-     * on the first attempt, and transient failures (resolution/webhook outage) are retried up
-     * to `maxAttempts` redeliveries before being dropped. A still-retrying transient failure
-     * is left unacked so the Hub redelivers it. Dropped messages are logged at `error` and
-     * counted ({@link droppedCount}); the batch is never aborted by one bad message.
+     * Decrypt and locally deliver a batch, returning the ids of the messages that were acked:
+     * delivered ones and dropped ones (see `InboundFailureOutcome`). Dropped messages are
+     * logged at `error` and counted ({@link droppedCount}). Never rejects.
+     *
+     * May be called while an earlier call is still running. Once `signal` aborts, no further
+     * message is started.
      */
-    async processBatch(messages: Message[]): Promise<string[]> {
-        const ackIds: string[] = [];
+    async processBatch(messages: Message[], signal?: AbortSignal): Promise<string[]> {
+        this.forgetStale();
 
-        for (const message of messages) {
-            try {
-                await this.deliverMessage(message);
-                this.attempts.delete(message.id);
-                ackIds.push(message.id);
-            } catch (error) {
-                if (this.shouldDeadLetter(message, error)) {
-                    ackIds.push(message.id);
+        const groups = Map.groupBy(messages, (message) => message.metadata?.analysisId ?? '');
+
+        for (const analysisId of groups.keys()) {
+            if (this.busy.has(analysisId)) {
+                this.behind.add(analysisId);
+            }
+        }
+
+        const acked = await Promise.all([...groups]
+            .filter(([analysisId]) => !this.behind.has(analysisId))
+            .map(([analysisId, group]) => this.processAnalysis(analysisId, group, signal)));
+
+        return acked.flat();
+    }
+
+    /** Announce that the next batch starts at the oldest message of the mailbox. */
+    startReading(): void {
+        this.readSince = this.now();
+        this.behind.clear();
+    }
+
+    /** Whether messages handed over so far are still worked on or left unacked. */
+    get hasUnfinished(): boolean {
+        return this.held.size > 0 || this.busy.size > 0 || this.behind.size > 0;
+    }
+
+    /**
+     * Milliseconds until a message left behind should be read again, `Infinity` without one.
+     * A retry already due at the last {@link startReading} does not count: its message was
+     * tried since then, or it left the mailbox.
+     */
+    getRereadDelay(): number {
+        const now = this.now();
+        let dueAt = Infinity;
+
+        if (this.busy.size > 0) {
+            // it may fail, or finish and leave later messages to read
+            dueAt = now + RETRY_BASE_MS;
+        }
+
+        const isBehindFree = [...this.behind].some((analysisId) => !this.busy.has(analysisId));
+
+        if (isBehindFree) {
+            dueAt = now;
+        }
+
+        for (const { retryAt } of this.held.values()) {
+            if (retryAt > this.readSince) {
+                dueAt = Math.min(dueAt, retryAt);
+            }
+        }
+
+        return Math.max(0, dueAt - now);
+    }
+
+    /** Milliseconds until the first of these messages can be worked on; 0 when one can now. */
+    getRetryDelay(messages: Message[]): number {
+        const now = this.now();
+        const delays = messages.map((message) => {
+            const analysisId = message.metadata?.analysisId ?? '';
+
+            return this.busy.has(analysisId) || this.behind.has(analysisId) ?
+                RETRY_BASE_MS :
+                (this.held.get(message.id)?.retryAt ?? now) - now;
+        });
+
+        return Math.max(0, Math.min(...delays));
+    }
+
+    protected async processAnalysis(analysisId: string, messages: Message[], signal?: AbortSignal): Promise<string[]> {
+        const finished: string[] = [];
+
+        this.busy.add(analysisId);
+
+        try {
+            for (const message of messages) {
+                const entry = this.held.get(message.id);
+
+                if (signal?.aborted) {
+                    break;
+                }
+
+                if (entry && entry.retryAt > this.now()) {
+                    continue;
+                }
+
+                const outcome = entry?.done ? undefined : await this.attempt(message);
+
+                if (!outcome) {
+                    finished.push(message.id);
+                } else if (outcome === 'stop') {
+                    // the next message would most likely fail the same way, after the same timeout
+                    this.postpone(messages.slice(messages.indexOf(message) + 1));
+
+                    break;
                 }
             }
+
+            return await this.ack(finished);
+        } finally {
+            this.busy.delete(analysisId);
+        }
+    }
+
+    /**
+     * Try one message. Answers `undefined` when it is finished (delivered or dropped),
+     * `hold` when it has to wait, `stop` when the rest of its analysis should wait too.
+     */
+    protected async attempt(message: Message): Promise<'hold' | 'stop' | undefined> {
+        try {
+            await this.deliverMessage(message);
+
+            return undefined;
+        } catch (error) {
+            if (error instanceof NoSubscriberError) {
+                this.hold(message, error, 'wait');
+
+                return 'hold';
+            }
+
+            const outcome = error instanceof InboundProcessingError ? error.outcome : 'wait';
+
+            if (outcome === 'drop') {
+                this.drop(message, error);
+
+                return undefined;
+            }
+
+            const attempts = (this.held.get(message.id)?.attempts ?? 0) + 1;
+
+            if (outcome === 'retry' && attempts >= this.maxAttempts) {
+                this.drop(message, error, attempts);
+
+                return undefined;
+            }
+
+            this.hold(message, error, outcome);
+
+            return 'stop';
+        }
+    }
+
+    protected drop(message: Message, error: unknown, attempts = 1): void {
+        this.dropped += 1;
+        this.deps.logger?.error(`Dropping inbound message ${message.id} after ${attempts} attempt(s): ${reasonOf(error)}`);
+    }
+
+    protected hold(message: Message, error: unknown, outcome: 'retry' | 'wait'): void {
+        const entry = this.held.get(message.id);
+        const attempts = (entry?.attempts ?? 0) + (outcome === 'retry' ? 1 : 0);
+        const waits = (entry?.waits ?? 0) + (outcome === 'wait' ? 1 : 0);
+
+        if (outcome === 'retry') {
+            this.deps.logger?.warn(`Inbound message ${message.id} attempt ${attempts}/${this.maxAttempts} failed: ${reasonOf(error)}`);
+        } else if (waits === 1) {
+            this.deps.logger?.warn(`Holding inbound message ${message.id}: ${reasonOf(error)}`);
         }
 
-        if (ackIds.length > 0) {
-            try {
-                await this.deps.hub.ack({ ids: ackIds });
-            } catch (error) {
-                this.deps.logger?.error(`Failed to ack inbound messages ${ackIds.join(', ')}: ${(error as Error).message}`);
+        this.held.set(message.id, {
+            attempts,
+            waits,
+            done: false,
+            retryAt: this.now() + (outcome === 'retry' ? backoff(attempts, RETRY_MAX_MS) : backoff(waits, WAIT_MAX_MS)),
+        });
+    }
+
+    /** Leave messages that were not tried for the next pass, without counting anything. */
+    protected postpone(messages: Message[]): void {
+        const retryAt = this.now() + RETRY_BASE_MS;
+
+        for (const message of messages) {
+            const entry = this.held.get(message.id);
+
+            this.held.set(message.id, {
+                attempts: entry?.attempts ?? 0,
+                waits: entry?.waits ?? 0,
+                done: entry?.done ?? false,
+                retryAt: Math.max(entry?.retryAt ?? 0, retryAt),
+            });
+        }
+    }
+
+    /** Ack finished messages. When that fails they are remembered, so only the ack is repeated. */
+    protected async ack(ids: string[]): Promise<string[]> {
+        if (ids.length === 0) {
+            return [];
+        }
+
+        try {
+            await this.deps.hub.ack({ ids });
+        } catch (error) {
+            this.deps.logger?.error(`Failed to ack inbound messages ${ids.join(', ')}: ${reasonOf(error)}`);
+
+            for (const id of ids) {
+                const waits = (this.held.get(id)?.waits ?? 0) + 1;
+
+                this.held.set(id, {
+                    attempts: 0,
+                    waits,
+                    done: true,
+                    retryAt: this.now() + backoff(waits, WAIT_MAX_MS),
+                });
+            }
+
+            return [];
+        }
+
+        for (const id of ids) {
+            this.held.delete(id);
+        }
+
+        return ids;
+    }
+
+    protected forgetStale(): void {
+        const limit = this.now() - HELD_STALE_MS;
+
+        for (const [id, entry] of this.held) {
+            if (entry.retryAt < limit) {
+                this.held.delete(id);
             }
         }
-
-        return ackIds;
     }
 
     /**
-     * Record a failed attempt and decide whether to dead-letter (ack-to-drop) the message.
-     * Returns `true` when the message should be acked away — a permanent failure, or a
-     * transient one that has exhausted `maxAttempts`. A transient failure with attempts
-     * remaining returns `false` (left unacked for redelivery).
-     */
-    protected shouldDeadLetter(message: Message, error: unknown): boolean {
-        const permanent = error instanceof InboundProcessingError && error.permanent;
-        const reason = Error.isError(error) ? error.message : String(error);
-
-        if (permanent) {
-            this.attempts.delete(message.id);
-            this.dropped += 1;
-            this.deps.logger?.error(`Dropping inbound message ${message.id} (permanent): ${reason}`);
-
-            return true;
-        }
-
-        const attempts = (this.attempts.get(message.id) ?? 0) + 1;
-
-        if (attempts >= this.maxAttempts) {
-            this.attempts.delete(message.id);
-            this.dropped += 1;
-            this.deps.logger?.error(`Dropping inbound message ${message.id} after ${attempts} attempts (transient): ${reason}`);
-
-            return true;
-        }
-
-        this.attempts.set(message.id, attempts);
-        this.deps.logger?.warn(`Inbound message ${message.id} attempt ${attempts}/${this.maxAttempts} failed (transient): ${reason}`);
-
-        return false;
-    }
-
-    /**
-     * Decrypt one inbound message and deliver it to the analysis's webhooks. Throws an
-     * {@link InboundProcessingError} tagged `permanent` for failures that cannot succeed on
-     * retry (bad envelope, unknown sender, decrypt/parse error) and `transient` for outages
-     * (participant resolution, webhook delivery) that warrant a retry.
+     * Decrypt one inbound message and deliver it to the analysis's webhooks. Rejects with a
+     * `NoSubscriberError` or an {@link InboundProcessingError} naming the outcome.
      */
     protected async deliverMessage(message: Message): Promise<void> {
         const analysisId = message.metadata?.analysisId;
 
         if (!analysisId) {
-            throw new InboundProcessingError('message carries no analysisId metadata', { permanent: true });
+            throw new InboundProcessingError('message carries no analysisId metadata', { outcome: 'drop' });
         }
 
         if (typeof message.data !== 'string') {
-            throw new InboundProcessingError('message carries no ciphertext payload', { permanent: true });
+            throw new InboundProcessingError('message carries no ciphertext payload', { outcome: 'drop' });
         }
 
-        const senderPublicKey = await this.resolveSenderPublicKey(analysisId, message.senderId);
+        await this.assertNotStopped(analysisId, message);
 
-        // `analysisId` is bound into the key derivation (HKDF info, matching the seal path),
-        // so a `metadata.analysisId` relabelled in transit by the untrusted Hub fails to
-        // decrypt here rather than being mis-routed to another analysis's webhooks.
-        let payload: unknown;
+        // before any remote call: a stopped analysis may leave many messages waiting
+        const subscriptions = await this.deps.delivery.list(analysisId);
 
-        try {
-            const plaintext = await this.deps.crypto.open(message.data, senderPublicKey, analysisId);
-
-            payload = JSON.parse(this.decoder.decode(plaintext));
-        } catch (error) {
-            throw new InboundProcessingError('failed to decrypt or parse message payload', { permanent: true, cause: error });
+        if (subscriptions.length === 0) {
+            throw new NoSubscriberError(analysisId);
         }
+
+        const payload = await this.open(analysisId, message.senderId, message.data);
+
+        // again: the analysis may have stopped, and its next run subscribed, during the lookup
+        await this.assertNotStopped(analysisId, message);
 
         try {
             await this.deps.delivery.deliver(analysisId, payload);
         } catch (error) {
-            throw new InboundProcessingError('failed to deliver message to the analysis webhooks', { permanent: false, cause: error });
+            if (error instanceof WebhookDeliveryError) {
+                throw new InboundProcessingError('failed to deliver message to the analysis webhooks', { outcome: 'retry', cause: error });
+            }
+
+            throw error;
         }
     }
 
-    /** Map a sender client id to its node public key via the analysis participant set. */
-    protected async resolveSenderPublicKey(analysisId: string, senderId: string): Promise<string> {
-        let participants;
+    protected async assertNotStopped(analysisId: string, message: Message): Promise<void> {
+        const stoppedAt = await this.deps.delivery.getStoppedAt(analysisId);
 
-        try {
-            participants = await this.deps.resolver.resolve(analysisId);
-        } catch (error) {
-            // a resolver/server-core outage is transient — retry rather than drop
-            throw new InboundProcessingError('failed to resolve analysis participants', { permanent: false, cause: error });
+        if (stoppedAt && new Date(message.createdAt) <= stoppedAt) {
+            throw new InboundProcessingError('message was sent before the analysis stopped on this node', { outcome: 'drop' });
+        }
+    }
+
+    /**
+     * Decrypt and parse a payload with the sender's key. Participants are cached, so a sender
+     * that is unknown or whose key does not fit is looked up once more before giving up: it
+     * may have joined or changed its key just now.
+     */
+    protected async open(analysisId: string, senderId: string, data: string): Promise<unknown> {
+        const cached = await this.findSender(analysisId, senderId);
+
+        if (cached) {
+            try {
+                return await this.openWith(cached, analysisId, data);
+            } catch {
+                // the key may be outdated
+            }
         }
 
-        const sender = participants.find((participant) => participant.clientId === senderId);
+        const sender = await this.findSender(analysisId, senderId, true);
 
         if (!sender) {
-            throw new InboundProcessingError(`sender '${senderId}' is not a participant of analysis '${analysisId}'`, { permanent: true });
+            throw new InboundProcessingError(`sender '${senderId}' is not a participant of analysis '${analysisId}'`, { outcome: 'drop' });
         }
 
-        return sender.publicKey;
+        try {
+            return await this.openWith(sender, analysisId, data);
+        } catch (error) {
+            throw new InboundProcessingError('failed to decrypt or parse message payload', { outcome: 'drop', cause: error });
+        }
+    }
+
+    protected async openWith(sender: AnalysisParticipant, analysisId: string, data: string): Promise<unknown> {
+        // `analysisId` is bound into the key derivation (HKDF info, matching the seal path),
+        // so a `metadata.analysisId` relabelled in transit by the untrusted Hub fails to
+        // decrypt here rather than being mis-routed to another analysis's webhooks.
+        const plaintext = await this.deps.crypto.open(data, sender.publicKey, analysisId);
+
+        return JSON.parse(this.decoder.decode(plaintext));
+    }
+
+    /** Map a sender client id to its participant entry via the analysis participant set. */
+    protected async findSender(analysisId: string, senderId: string, refresh = false): Promise<AnalysisParticipant | undefined> {
+        try {
+            const participants = await this.deps.resolver.resolve(analysisId, { refresh });
+
+            return participants.find((participant) => participant.clientId === senderId);
+        } catch (error) {
+            throw new InboundProcessingError('failed to resolve analysis participants', { outcome: 'wait', cause: error });
+        }
     }
 }

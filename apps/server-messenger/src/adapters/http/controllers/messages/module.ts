@@ -6,7 +6,7 @@
  */
 
 import { EntityNotFoundError } from '@privateaim/errors';
-import { PermissionName } from '@privateaim/kit';
+import { PermissionName, isObject } from '@privateaim/kit';
 import {
     ForceLoggedInMiddleware,
     useRequestIdentity,
@@ -42,7 +42,7 @@ import {
 } from './validators/index.ts';
 
 /**
- * Container-facing API (auth: node-local Authup JWT — the analysis presents its
+ * Container-facing API (auth: Hub Authup JWT — the analysis presents its
  * `KEYCLOAK_TOKEN`). The SDK-compatible surface is intentionally preserved: `recipients`
  * carry **node ids**, `message` is an opaque JSON payload relayed verbatim, sends answer
  * `202` with an empty body, and participant lists are bare arrays of `{ nodeId, nodeType }`.
@@ -161,7 +161,10 @@ export class AnalysisMessageController {
     async subscribe(
         @DPath('id') analysisId: string,
         @DBody() body: Partial<WebhookSubscriptionPayload>,
+        @DContext() event: IAppEvent,
     ) {
+        await this.authorize(event, analysisId);
+
         const { webhookUrl } = await this.subscriptionValidator.run(body);
 
         await this.delivery.register({ analysisId, webhookUrl });
@@ -170,17 +173,42 @@ export class AnalysisMessageController {
     }
 
     @DGet('/:id/messages/subscriptions', [ForceLoggedInMiddleware])
-    async listSubscriptions(@DPath('id') analysisId: string) {
+    async listSubscriptions(
+        @DPath('id') analysisId: string,
+        @DContext() event: IAppEvent,
+    ) {
+        await this.authorize(event, analysisId);
+
         const data = await this.delivery.list(analysisId);
 
         return { data, meta: { total: data.length } };
     }
 
+    /**
+     * With the body `{ webhookUrl }` that one subscription is removed. Without a body (or
+     * with `{}`) every subscription of the analysis is: node-pod-orchestration calls it that
+     * way when an analysis stops. Any other body without a `webhookUrl` is a 400, never a
+     * remove-all.
+     */
     @DDelete('/:id/messages/subscriptions', [ForceLoggedInMiddleware])
     async unsubscribe(
         @DPath('id') analysisId: string,
-        @DBody() body: Partial<WebhookSubscriptionPayload>,
+        @DBody() body: Partial<WebhookSubscriptionPayload> | undefined,
+        @DContext() event: IAppEvent,
     ) {
+        await this.authorize(event, analysisId);
+
+        // the body parser answers `{}` for a request without one
+        const isEmpty = body === undefined || (isObject(body) && Object.keys(body).length === 0);
+
+        if (isEmpty) {
+            await this.delivery.unregisterAll(analysisId);
+
+            event.response.status = 204;
+
+            return null;
+        }
+
         const { webhookUrl } = await this.subscriptionValidator.run(body);
 
         await this.delivery.unregister(analysisId, webhookUrl);

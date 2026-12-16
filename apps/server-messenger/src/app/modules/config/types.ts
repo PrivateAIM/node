@@ -8,7 +8,7 @@
 import type { BaseServerConfig } from '@privateaim/server-kit';
 
 export type Config = BaseServerConfig & {
-    /** Node-local Authup identity provider URL (verifies inbound container JWTs). */
+    /** URL of the Hub's Authup (verifies inbound container JWTs and issues the node client's tokens). */
     authupURL: string;
 
     /** Hub messenger base URL — the durable mailbox this node relays to. */
@@ -17,8 +17,11 @@ export type Config = BaseServerConfig & {
     /** server-core base URL — participant resolution + per-analysis client credentials. */
     coreURL: string;
 
-    /** Operator-held node private key (hex-encoded PEM/SPKI) for node-to-node E2E crypto. */
+    /** Operator-held node private key (PEM, plain or hex-encoded) for node-to-node E2E crypto. */
     nodePrivateKey?: string;
+
+    /** Directory of the SQLite file holding the webhook subscriptions. */
+    writableDirectoryPath: string;
 };
 
 export type ConfigFactory = () => Promise<Config> | Config;
@@ -29,4 +32,4 @@ export type ConfigFactory = () => Promise<Config> | Config;
  */
 export type ConfigSchemaData = Pick<Config, 'env' | 'port' | 'trustProxy' | 'shutdownDelay' |
     'realm' | 'clientId' | 'clientSecret' |
-    'authupURL' | 'hubURL' | 'coreURL' | 'nodePrivateKey'>;
+    'authupURL' | 'hubURL' | 'coreURL' | 'nodePrivateKey' | 'writableDirectoryPath'>;

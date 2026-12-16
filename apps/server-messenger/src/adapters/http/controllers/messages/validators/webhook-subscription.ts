@@ -10,11 +10,11 @@ import { createValidator } from '@validup/zod';
 import zod from 'zod';
 import type { WebhookSubscriptionPayload } from '../types.ts';
 
-/** Validates a webhook-subscription body — a single required, absolute `webhookUrl`. */
+/** Validates a webhook-subscription body — a single required, absolute http(s) `webhookUrl`. */
 export class WebhookSubscriptionValidator extends TypedContainer<WebhookSubscriptionPayload> {
     protected initialize() {
         super.initialize();
 
-        this.mount('webhookUrl', createValidator(zod.url()));
+        this.mount('webhookUrl', createValidator(zod.url({ protocol: /^https?$/ })));
     }
 }

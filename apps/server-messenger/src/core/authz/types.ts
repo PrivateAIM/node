@@ -6,25 +6,10 @@
  */
 
 /**
- * The caller subset a permission check needs, taken from the verified request identity
- * (`useRequestIdentity`). Mirrors Authup's `IdentityPolicyData` so it can ride in the
- * `/permissions/:id/check` body.
- */
-export type CallerIdentity = {
-    id: string,
-    /** `user` | `client` | `robot` */
-    type: string,
-    clientId?: string | null,
-    realmId?: string | null,
-    realmName?: string | null
-};
-
-/**
- * Asks Authup whether a caller holds a named permission. Narrow port so the HTTP
- * permission provider is testable with a fake; the live implementation wraps the Authup
- * client's `permission.check` (`POST /permissions/:name/check`, caller identity in the
- * body) and caches the answer for a few seconds.
+ * Asks Authup whether the bearer of a token holds a named permission. The caller is named
+ * by its own token, never by an identity the node vouches for: checking for someone else
+ * needs a grant the node client does not have.
  */
 export interface IPermissionCheckGateway {
-    holds(permission: string, identity: CallerIdentity): Promise<boolean>;
+    holds(permission: string, token: string): Promise<boolean>;
 }

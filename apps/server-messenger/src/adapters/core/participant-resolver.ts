@@ -58,8 +58,8 @@ export class ParticipantResolver implements IParticipantResolver {
         }
     }
 
-    resolve(analysisId: string): Promise<AnalysisParticipant[]> {
-        const cached = this.cache?.get(analysisId);
+    resolve(analysisId: string, options: { refresh?: boolean } = {}): Promise<AnalysisParticipant[]> {
+        const cached = options.refresh ? undefined : this.cache?.get(analysisId);
 
         if (cached) {
             return cached;

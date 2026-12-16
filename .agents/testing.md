@@ -21,13 +21,14 @@ import swc from 'unplugin-swc';
 import { defineConfig } from 'vitest/config';
 
 export default defineConfig({
-    test: { include: ['test/unit/**/*.spec.ts'] },
+    test: { include: ['test/{unit,integration}/**/*.spec.ts'] },
     plugins: [swc.vite()],
 });
 ```
 
-Test files live in `test/unit/` and use the `.spec.ts` extension, grouped by domain
-(`test/unit/<layer>/<area>/*.spec.ts`).
+Test files use the `.spec.ts` extension. `test/unit/<layer>/<area>/` is grouped by domain;
+`test/integration/` runs whole messengers against HTTP fakes of the Hub, server-core and Authup
+that enforce the limits and authorization rules of the real services.
 
 ## Test Scope
 
@@ -51,6 +52,6 @@ apply.
 
 ## Writing Tests
 
-- Place test files in `test/unit/**/*.spec.ts`.
+- Place test files in `test/unit/**/*.spec.ts` or `test/integration/**/*.spec.ts`.
 - Use `@faker-js/faker` (or `node:crypto`'s `randomUUID`) for test data.
 - Test core services against fakes of their ports (`IHubClient`, `IDeliveryService`, …).

@@ -6,21 +6,15 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import type { CallerIdentity } from '../../../../src/core/authz/index.ts';
 import { HttpPermissionProvider } from '../../../../src/adapters/authz/index.ts';
 import { FakePermissionCheckGateway } from './fake-permission-gateway.ts';
 
-const IDENTITY: CallerIdentity = {
-    id: 'client-analysis',
-    type: 'client',
-    clientId: 'client-analysis',
-    realmId: 'realm-1',
-};
+const TOKEN = 'a.b.c';
 
 describe('adapters/authz/http-permission-provider', () => {
     it('returns a policy-less binding (grant) when the gateway grants', async () => {
         const gateway = new FakePermissionCheckGateway();
-        const provider = new HttpPermissionProvider(gateway, IDENTITY);
+        const provider = new HttpPermissionProvider(gateway, TOKEN);
 
         const binding = await provider.findOne({ name: 'analysis_self_message_broker_use' });
 
@@ -28,7 +22,7 @@ describe('adapters/authz/http-permission-provider', () => {
             permission: { name: 'analysis_self_message_broker_use' },
             grants: [{ realmScope: 'own' }],
         });
-        expect(gateway.calls).toEqual([{ permission: 'analysis_self_message_broker_use', identity: IDENTITY }]);
+        expect(gateway.calls).toEqual([{ permission: 'analysis_self_message_broker_use', token: TOKEN }]);
     });
 
     it('returns null (deny) when the gateway denies', async () => {
@@ -36,11 +30,19 @@ describe('adapters/authz/http-permission-provider', () => {
 
         gateway.result = false;
 
-        const provider = new HttpPermissionProvider(gateway, IDENTITY);
+        const provider = new HttpPermissionProvider(gateway, TOKEN);
 
         const binding = await provider.findOne({ name: 'analysis_self_message_broker_use' });
 
         expect(binding).toBeNull();
+    });
+
+    it('denies a permission no route enforces without asking the gateway', async () => {
+        const gateway = new FakePermissionCheckGateway();
+        const provider = new HttpPermissionProvider(gateway, TOKEN);
+
+        expect(await provider.findOne({ name: 'node_read' })).toBeNull();
+        expect(gateway.calls).toEqual([]);
     });
 
     it('propagates a gateway failure rather than denying', async () => {
@@ -48,7 +50,7 @@ describe('adapters/authz/http-permission-provider', () => {
 
         gateway.error = new Error('hub unreachable');
 
-        const provider = new HttpPermissionProvider(gateway, IDENTITY);
+        const provider = new HttpPermissionProvider(gateway, TOKEN);
 
         await expect(provider.findOne({ name: 'analysis_self_message_broker_use' })).rejects.toThrow(/hub unreachable/);
     });

@@ -23,8 +23,6 @@ export function createApplication(options: ApplicationOptions = {}): Application
         .withDelivery()
         .withCoreClient()
         .withComponents()
-        .withAuthupHook()
-        .withAuthupClient()
         .withHTTP();
 
     return builder.build();

@@ -22,6 +22,19 @@ export type InboundDeliveryDeps = {
 
 /** Tunables for the inbound batch processor. */
 export type InboundBatchOptions = {
-    /** transient-failure attempts before a message is dead-lettered (acked to drop) (default 5) */
-    maxAttempts?: number
+    /** webhook failures before a message is dead-lettered (acked to drop) (default 10) */
+    maxAttempts?: number,
+    /** Clock, in epoch milliseconds (default `Date.now`). */
+    now?: () => number
 };
+
+/**
+ * What becomes of a message that could not be delivered:
+ *
+ * - `drop`: it can never succeed (no `analysisId`, unknown sender, decrypt or parse error),
+ *   or it was meant for a run of the analysis that has stopped.
+ * - `retry`: the webhook failed. Tried again up to the attempt limit, then dropped.
+ * - `wait`: the cause is not the message and not its webhook (server-core is unreachable, the
+ *   subscription store fails). Tried again until the Hub expires it, never dropped here.
+ */
+export type InboundFailureOutcome = 'drop' | 'retry' | 'wait';

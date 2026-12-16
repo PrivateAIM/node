@@ -13,7 +13,7 @@ export type InboundDeliveryComponentContext = {
     hub: IHubClient,
     processor: InboundBatchProcessor,
     logger?: Logger,
-    /** maximum messages requested per pull (default 50) */
+    /** maximum messages requested per pull (default 100) */
     pullLimit?: number,
     /** long-poll budget in ms of each pull (default 20000) */
     waitMs?: number,

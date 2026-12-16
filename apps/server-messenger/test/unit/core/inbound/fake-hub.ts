@@ -16,7 +16,8 @@ import type { HubPullOptions, IHubClient } from '../../../../src/core/hub/index.
 
 /**
  * In-memory `IHubClient` for the inbound batch processor and component. A pull returns the next
- * seeded batch; with an empty mailbox a pull with `wait` parks until its `signal` aborts, then
+ * seeded batch; with an empty mailbox a pull with `wait` parks until {@link emitWakeup}, which
+ * releases it with the next seeded batch as the Hub does, or until its `signal` aborts, then it
  * rejects with the signal's reason (an `AbortError`). A queued {@link pullFailures} entry makes
  * the next pull reject with it. Records acks and the signal of every pull, and exposes wakeup
  * emission so tests can drive the wakeup path.
@@ -34,6 +35,14 @@ export class FakeInboundHubClient implements IHubClient {
     /** `signal` passed to every `pull` call (undefined when none was given) */
     pullSignals: (AbortSignal | undefined)[] = [];
 
+    /** errors the next acks reject with, one per ack */
+    ackFailures: Error[] = [];
+
+    /** time a pull takes to answer */
+    pullLatencyMs = 0;
+
+    private parked = new Set<() => void>();
+
     private wakeupListeners: ((recipient: MessageParty) => void)[] = [];
 
     send = async (): Promise<string[]> => [];
@@ -47,8 +56,15 @@ export class FakeInboundHubClient implements IHubClient {
             throw failure;
         }
 
+        if (this.pullLatencyMs > 0) {
+            await new Promise((resolve) => {
+                setTimeout(resolve, this.pullLatencyMs);
+            });
+            options?.signal?.throwIfAborted();
+        }
+
         // Hub contract: return pending messages immediately; only a long-poll with an empty
-        // mailbox parks until a message arrives (here: until aborted).
+        // mailbox parks until a message arrives.
         const nextBatch = this.pullBatches.shift();
 
         if (nextBatch) {
@@ -56,7 +72,7 @@ export class FakeInboundHubClient implements IHubClient {
         }
 
         if (query?.wait != null) {
-            return new Promise<MessagePullResponse>((_resolve, reject) => {
+            return new Promise<MessagePullResponse>((resolve, reject) => {
                 const signal = options?.signal;
 
                 if (signal?.aborted) {
@@ -65,7 +81,13 @@ export class FakeInboundHubClient implements IHubClient {
                     return;
                 }
 
-                signal?.addEventListener('abort', () => reject(signal.reason), { once: true });
+                const release = () => resolve({ messages: this.pullBatches.shift() ?? [] });
+
+                this.parked.add(release);
+                signal?.addEventListener('abort', () => {
+                    this.parked.delete(release);
+                    reject(signal.reason);
+                }, { once: true });
             });
         }
 
@@ -73,6 +95,12 @@ export class FakeInboundHubClient implements IHubClient {
     };
 
     ack = async (input: MessageAckRequest): Promise<void> => {
+        const failure = this.ackFailures.shift();
+
+        if (failure) {
+            throw failure;
+        }
+
         this.acked.push(input.ids);
     };
 
@@ -88,8 +116,14 @@ export class FakeInboundHubClient implements IHubClient {
 
     stop = async (): Promise<void> => {};
 
-    /** test helper: deliver a wakeup to every current listener */
+    /** test helper: announce a message to the parked pulls and to every current listener */
     emitWakeup(recipient: MessageParty): void {
+        for (const release of this.parked) {
+            release();
+        }
+
+        this.parked.clear();
+
         for (const listener of [...this.wakeupListeners]) {
             listener(recipient);
         }

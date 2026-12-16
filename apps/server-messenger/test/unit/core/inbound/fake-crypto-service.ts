@@ -26,6 +26,9 @@ export class FakeInboundCryptoService implements ICryptoService {
 
     undecryptable = new Set<string>();
 
+    /** sender keys that fit no message */
+    rejectedKeys = new Set<string>();
+
     seal = async (): Promise<string> => '';
 
     open = async (payload: string, senderPublicKey: string, info?: MessageSealInput): Promise<Uint8Array> => {
@@ -35,7 +38,7 @@ export class FakeInboundCryptoService implements ICryptoService {
             info, 
         });
 
-        if (this.undecryptable.has(payload)) {
+        if (this.undecryptable.has(payload) || this.rejectedKeys.has(senderPublicKey)) {
             throw new Error('decryption failed');
         }
 

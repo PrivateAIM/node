@@ -14,6 +14,7 @@ import { describe, expect, it } from 'vitest';
 import { AnalysisMessageController } from '../../../../src/adapters/http/controllers/messages/index.ts';
 import type { AnalysisParticipant } from '../../../../src/core/analysis/index.ts';
 import type { IDeliveryService } from '../../../../src/core/delivery/index.ts';
+import { MESSAGE_MAX_BYTES } from '../../../../src/core/messaging/index.ts';
 import { FakeAnalysisClientLookup } from '../../core/analysis/fake-analysis-client-lookup.ts';
 import { FakeCryptoService } from '../../core/messaging/fake-crypto-service.ts';
 import { FakeHubClient } from '../../core/messaging/fake-hub-client.ts';
@@ -44,6 +45,8 @@ const OWNER: RequestIdentity = {
 const noopDelivery: IDeliveryService = {
     register: async () => {},
     unregister: async () => {},
+    unregisterAll: async () => {},
+    getStoppedAt: async () => undefined,
     list: async () => [],
     deliver: async () => {},
 };
@@ -120,6 +123,20 @@ describe('adapters/http/controllers/messages (HTTP)', () => {
 
         expect(response.status).toBe(202);
         expect(hub.sends).toHaveLength(1);
+    });
+
+    it('refuses a message the Hub would reject with 413 and sends nothing', async () => {
+        const { app, hub } = setup();
+        const send = (length: number) => app.fetch(new Request('http://localhost/analyses/a1/messages/broadcast', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            // the JSON string adds two quotes
+            body: JSON.stringify({ message: 'x'.repeat(length - 2) }),
+        }));
+
+        expect((await send(MESSAGE_MAX_BYTES + 1)).status).toBe(413);
+        expect(hub.sends).toHaveLength(0);
+        expect((await send(MESSAGE_MAX_BYTES)).status).toBe(202);
     });
 
     it('refuses a body that is not JSON with 415 and sends nothing', async () => {

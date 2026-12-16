@@ -5,9 +5,12 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { LoggerInjectionKey } from '@privateaim/server-kit';
 import type { IContainer } from 'eldin';
 import type { IModule } from 'orkos';
-import { MemoryDeliveryService } from '../../../adapters/delivery/index.ts';
+import { HttpWebhookSender, SqliteSubscriptionStore } from '../../../adapters/delivery/index.ts';
+import { DeliveryService } from '../../../core/delivery/index.ts';
+import { ConfigInjectionKey } from '../config/constants.ts';
 import { DeliveryInjectionKey } from './constants.ts';
 
 /**
@@ -16,9 +19,33 @@ import { DeliveryInjectionKey } from './constants.ts';
 export class DeliveryModule implements IModule {
     readonly name = 'delivery';
 
-    readonly dependencies: string[] = [];
+    readonly dependencies: string[] = ['config'];
+
+    private store: SqliteSubscriptionStore | undefined;
+
+    private sender: HttpWebhookSender | undefined;
 
     async setup(container: IContainer): Promise<void> {
-        container.register(DeliveryInjectionKey, { useValue: new MemoryDeliveryService() });
+        const config = container.resolve(ConfigInjectionKey);
+        const loggerResult = container.tryResolve(LoggerInjectionKey);
+
+        this.store = new SqliteSubscriptionStore(config.writableDirectoryPath);
+        this.sender = new HttpWebhookSender();
+
+        container.register(DeliveryInjectionKey, {
+            useValue: new DeliveryService({
+                store: this.store,
+                sender: this.sender,
+                logger: loggerResult.success ? loggerResult.data : undefined,
+            }),
+        });
+    }
+
+    async teardown(): Promise<void> {
+        await this.sender?.close();
+        this.sender = undefined;
+
+        this.store?.close();
+        this.store = undefined;
     }
 }

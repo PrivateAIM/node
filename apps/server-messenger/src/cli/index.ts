@@ -11,13 +11,14 @@ import 'reflect-metadata';
 import dotenv from 'dotenv';
 import { runMain } from 'citty';
 import { createCLIEntryPointCommand } from './module.ts';
+import { applyProxyEnvironment } from './proxy.ts';
 
 dotenv.config({
     debug: false,
     quiet: true,
 });
 
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+applyProxyEnvironment();
 
 Promise.try(() => createCLIEntryPointCommand())
     .then((command) => runMain(command))

@@ -27,7 +27,7 @@ apps/server-messenger/src/
 ├── core/                       # Domain logic — ports only, zero infra imports
 │   ├── hub/                    # IHubClient — send / pull / ack / onWakeup
 │   ├── crypto/                 # ICryptoService — seal / open (node-to-node E2E)
-│   ├── delivery/               # IDeliveryService — webhook registry + fan-out
+│   ├── delivery/               # DeliveryService + its store and sender ports — webhook registry, fan-out
 │   ├── analysis/               # IParticipantResolver, IAnalysisClientLookup + assertClientOwnsAnalysis (scope policy)
 │   ├── authz/                  # IPermissionCheckGateway — capability check
 │   ├── messaging/              # outbound send / broadcast orchestration
@@ -39,7 +39,7 @@ apps/server-messenger/src/
 │   ├── crypto/                 # ICryptoService impl (@privateaim/kit crypto/message)
 │   ├── core/                   # IParticipantResolver impl (server-core)
 │   ├── authz/                  # Authup permission gateway + IPermissionProvider
-│   └── delivery/               # IDeliveryService impl (webhook fan-out)
+│   └── delivery/               # SQLite subscription store, webhook sender
 ├── components/
 │   └── inbound-delivery/       # hubwire interval component: wakeup/long-poll → batch processor
 ├── app/                        # Orchestration & DI wiring
@@ -53,7 +53,7 @@ apps/server-messenger/src/
 │       ├── core-client/        # CoreClientModule (server-core resolver + lookup)
 │       ├── components/         # ComponentsModule (hubwire component group, inbound delivery)
 │       └── http/               # HTTPModule (routup server + controllers)
-├── cli/                        # CLI entry point (citty)
+├── cli/                        # CLI entry point (citty), process-wide proxy setup
 └── constants.ts
 ```
 

@@ -72,7 +72,7 @@ export const CONFIG_SCHEMA = defineSchema<ConfigSchemaData, 'nodePrivateKey'>({
     authupURL: {
         type: z.url(),
         default: 'http://127.0.0.1:3010/',
-        description: 'Node-local Authup identity provider URL.',
+        description: 'URL of the Hub Authup: verifies container tokens and issues the node client token.',
         env: 'AUTHUP_URL',
         readEnv: readEnvStringStrict,
     },
@@ -90,9 +90,16 @@ export const CONFIG_SCHEMA = defineSchema<ConfigSchemaData, 'nodePrivateKey'>({
         env: 'CORE_URL',
         readEnv: readEnvStringStrict,
     },
+    writableDirectoryPath: {
+        type: z.string().min(1),
+        default: 'writable',
+        description: 'Directory of the SQLite file holding the webhook subscriptions; must survive a restart.',
+        env: 'WRITABLE_DIRECTORY_PATH',
+        readEnv: readEnvStringStrict,
+    },
     nodePrivateKey: {
         type: z.string().min(1),
-        description: 'PEM/SPKI (hex-encoded) private key for node-to-node E2E crypto; operator-held.',
+        description: 'P-256 private key (PEM, plain or hex-encoded) for node-to-node E2E crypto; operator-held.',
         env: 'NODE_PRIVATE_KEY',
         readEnv: readEnvStringStrict,
         resolve: ({ value }) => value as string | undefined,

@@ -22,11 +22,14 @@ import {
     inboundMessage,
 } from './fixtures.ts';
 
+const HOUR = 60 * 60_000;
+
 function setup() {
     const hub = new FakeInboundHubClient();
     const crypto = new FakeInboundCryptoService();
     const resolver = new FakeParticipantResolver();
     const delivery = new FakeDeliveryService();
+    const clock = { now: 1_000_000 };
 
     resolver.participantsByAnalysis.set('a1', [SELF, SENDER]);
     crypto.plaintextByPayload.set('cipher-1', JSON.stringify(MESSAGE_BODY));
@@ -38,7 +41,7 @@ function setup() {
             resolver,
             delivery,
         },
-        { maxAttempts: 3 },
+        { maxAttempts: 3, now: () => clock.now },
     );
 
     return {
@@ -47,6 +50,7 @@ function setup() {
         resolver,
         delivery,
         processor,
+        clock,
     };
 }
 
@@ -111,11 +115,12 @@ describe('core/inbound/batch', () => {
         expect(acked).toEqual(['no-analysis', 'no-cipher', 'stranger']);
         expect(processor.droppedCount).toBe(3);
         expect(delivery.delivered).toEqual([]);
-        expect(hub.acked).toEqual([['no-analysis', 'no-cipher', 'stranger']]);
+        expect(hub.acked.flat()).toEqual(['no-analysis', 'no-cipher', 'stranger']);
     });
 
     it('retries a transient delivery failure and dead-letters it only after maxAttempts', async () => {
         const {
+            clock,
             delivery,
             hub,
             processor,
@@ -125,7 +130,9 @@ describe('core/inbound/batch', () => {
 
         // attempts 1 and 2 (< maxAttempts=3): left unacked for redelivery
         expect(await processor.processBatch([inboundMessage()])).toEqual([]);
+        clock.now += HOUR / 10;
         expect(await processor.processBatch([inboundMessage()])).toEqual([]);
+        clock.now += HOUR / 10;
         expect(processor.droppedCount).toBe(0);
         expect(hub.acked).toEqual([]);
 
@@ -137,6 +144,7 @@ describe('core/inbound/batch', () => {
 
     it('resets the attempt count after a recovered transient failure', async () => {
         const {
+            clock,
             delivery,
             processor,
         } = setup();
@@ -144,7 +152,9 @@ describe('core/inbound/batch', () => {
         delivery.failAnalyses.add('a1');
 
         await processor.processBatch([inboundMessage()]); // attempt 1, unacked
+        clock.now += HOUR / 10;
         await processor.processBatch([inboundMessage()]); // attempt 2, unacked
+        clock.now += HOUR / 10;
 
         delivery.failAnalyses.delete('a1'); // outage recovers
 
@@ -158,5 +168,240 @@ describe('core/inbound/batch', () => {
         delivery.failAnalyses.add('a1');
         expect(await processor.processBatch([inboundMessage()])).toEqual([]);
         expect(processor.droppedCount).toBe(0);
+    });
+
+    it('does not attempt a failed message again before its retry is due', async () => {
+        const {
+            clock, 
+            delivery, 
+            processor, 
+        } = setup();
+
+        delivery.failAnalyses.add('a1');
+        await processor.processBatch([inboundMessage()]);
+        delivery.failAnalyses.delete('a1');
+
+        expect(processor.getRetryDelay([inboundMessage()])).toBe(1_000);
+        expect(await processor.processBatch([inboundMessage()])).toEqual([]);
+        expect(delivery.delivered).toEqual([]);
+
+        clock.now += 1_000;
+
+        expect(await processor.processBatch([inboundMessage()])).toEqual(['msg-1']);
+    });
+
+    it('keeps a message without a subscriber however often it is retried, then delivers it', async () => {
+        const {
+            clock,
+            crypto,
+            delivery,
+            hub,
+            processor,
+        } = setup();
+
+        delivery.unsubscribed.add('a1');
+
+        for (let i = 0; i < 50; i += 1) {
+            await processor.processBatch([inboundMessage()]);
+            clock.now += 30_000;
+        }
+
+        expect(hub.acked).toEqual([]);
+        expect(processor.droppedCount).toBe(0);
+        // waiting costs neither a participant lookup nor a decryption
+        expect(crypto.openCalls).toEqual([]);
+
+        delivery.unsubscribed.delete('a1');
+
+        expect(await processor.processBatch([inboundMessage()])).toEqual(['msg-1']);
+        expect(delivery.delivered).toHaveLength(1);
+    });
+
+    it('delivers another analysis while one has no subscriber', async () => {
+        const {
+            crypto,
+            delivery,
+            processor,
+            resolver,
+        } = setup();
+
+        resolver.participantsByAnalysis.set('a2', [SELF, SENDER]);
+        crypto.plaintextByPayload.set('cipher-2', '"hi"');
+        delivery.unsubscribed.add('a1');
+
+        expect(await processor.processBatch([
+            inboundMessage(),
+            inboundMessage({
+                id: 'msg-2', 
+                data: 'cipher-2', 
+                metadata: { analysisId: 'a2' }, 
+            }),
+        ])).toEqual(['msg-2']);
+    });
+
+    it('keeps messages through an outage of server-core, however long', async () => {
+        const {
+            clock,
+            delivery,
+            hub,
+            processor,
+            resolver,
+        } = setup();
+
+        resolver.error = new Error('server-core unreachable');
+
+        for (let i = 0; i < 50; i += 1) {
+            await processor.processBatch([inboundMessage()]);
+            clock.now += 30_000;
+        }
+
+        expect(hub.acked).toEqual([]);
+        expect(processor.droppedCount).toBe(0);
+
+        resolver.error = undefined;
+
+        expect(await processor.processBatch([inboundMessage()])).toEqual(['msg-1']);
+        expect(delivery.delivered).toHaveLength(1);
+    });
+
+    it('repeats only the ack when it failed, not the delivery', async () => {
+        const {
+            clock,
+            delivery,
+            hub,
+            processor,
+        } = setup();
+
+        hub.ackFailures.push(new Error('hub unreachable'));
+
+        expect(await processor.processBatch([inboundMessage()])).toEqual([]);
+        expect(processor.getRetryDelay([inboundMessage()])).toBe(1_000);
+
+        clock.now += 1_000;
+
+        expect(await processor.processBatch([inboundMessage()])).toEqual(['msg-1']);
+        expect(delivery.delivered).toHaveLength(1);
+    });
+
+    it('does not deliver again when the ack succeeds only hours later', async () => {
+        const {
+            clock,
+            delivery,
+            hub,
+            processor,
+        } = setup();
+
+        hub.ackFailures.push(new Error('hub unreachable'));
+        await processor.processBatch([inboundMessage()]);
+        clock.now += 20 * HOUR;
+
+        expect(await processor.processBatch([inboundMessage()])).toEqual(['msg-1']);
+        expect(delivery.delivered).toHaveLength(1);
+    });
+
+    it('never drops a message because the subscription store fails', async () => {
+        const {
+            clock,
+            delivery,
+            hub,
+            processor,
+        } = setup();
+
+        delivery.storeError = new Error('database is locked');
+
+        for (let i = 0; i < 10; i += 1) {
+            await processor.processBatch([inboundMessage()]);
+            clock.now += 30_000;
+        }
+
+        expect(delivery.calls.length).toBeGreaterThan(3);
+        expect(hub.acked).toEqual([]);
+        expect(processor.droppedCount).toBe(0);
+    });
+
+    it.each([
+        ['is missing from the cached participants', [SELF]],
+        ['has changed its key since', [SELF, { ...SENDER, publicKey: 'pk-old' }]],
+    ])('looks the sender up again when it %s', async (_name, outdated) => {
+        const {
+            crypto, 
+            processor, 
+            resolver, 
+        } = setup();
+
+        resolver.outdatedByAnalysis.set('a1', outdated);
+        crypto.rejectedKeys.add('pk-old');
+
+        expect(await processor.processBatch([inboundMessage()])).toEqual(['msg-1']);
+        expect(processor.droppedCount).toBe(0);
+    });
+
+    it('tries the rest of an analysis later when its webhook fails', async () => {
+        const {
+            clock, 
+            delivery, 
+            processor, 
+        } = setup();
+        const batch = [inboundMessage(), inboundMessage({ id: 'msg-2' })];
+
+        delivery.failAnalyses.add('a1');
+        await processor.processBatch(batch);
+        expect(delivery.calls).toHaveLength(1);
+        expect(processor.getRetryDelay(batch)).toBe(1_000);
+
+        delivery.failAnalyses.delete('a1');
+        clock.now += 1_000;
+        expect(await processor.processBatch(batch)).toEqual(['msg-1', 'msg-2']);
+    });
+
+    it('starts no further message once stopped', async () => {
+        const { delivery, processor } = setup();
+
+        expect(await processor.processBatch([inboundMessage()], AbortSignal.abort())).toEqual([]);
+        expect(delivery.calls).toEqual([]);
+    });
+
+    it('drops a message sent before the analysis stopped, also without a subscriber', async () => {
+        const { delivery, processor } = setup();
+
+        delivery.stops.set('a1', new Date('2026-01-01T12:00:00.000Z'));
+        delivery.unsubscribed.add('a1');
+
+        expect(await processor.processBatch([
+            inboundMessage({ id: 'before', createdAt: '2026-01-01T11:59:59.999Z' }),
+            inboundMessage({ id: 'after', createdAt: '2026-01-01T12:00:00.001Z' }),
+        ])).toEqual(['before']);
+
+        delivery.unsubscribed.delete('a1');
+
+        expect(await processor.processBatch([
+            inboundMessage({ id: 'later', createdAt: '2026-01-01T12:00:01.000Z' }),
+        ])).toEqual(['later']);
+        expect(delivery.delivered).toHaveLength(1);
+    });
+
+    it('drops a message whose analysis stops and restarts while its sender is looked up', async () => {
+        const {
+            delivery, 
+            processor, 
+            resolver, 
+        } = setup();
+        const lookup = Promise.withResolvers<void>();
+        const { resolve } = resolver;
+
+        resolver.resolve = async (...args) => {
+            await lookup.promise;
+
+            return resolve(...args);
+        };
+
+        const batch = processor.processBatch([inboundMessage()]);
+
+        // the next run has subscribed already: the fake lists a subscription
+        delivery.stops.set('a1', new Date('2026-01-01T12:00:00.000Z'));
+        lookup.resolve();
+
+        expect(await batch).toEqual(['msg-1']);
+        expect(delivery.delivered).toEqual([]);
     });
 });
