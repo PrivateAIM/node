@@ -78,5 +78,4 @@ so decide it together with the coordinator. Messages waiting in the Hub mailbox 
 ## Afterwards
 
 - Delete the MongoDB volume claim of the Java broker, which Helm leaves behind.
-- Remove the `/actuator/health` alias (PrivateAIM/node#56) and the Hub's socket relay
-  (PrivateAIM/hub#1707).
+- Remove the Hub's socket relay (PrivateAIM/hub#1707).

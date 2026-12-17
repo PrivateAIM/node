@@ -70,16 +70,6 @@ export class HTTPModule implements IModule {
             return report;
         }));
 
-        // Path of the Java broker, still called by node-hub-api-adapter. Removal: PrivateAIM/node#56
-        app.get('/actuator/health', defineCoreHandler(async (event) => {
-            const report = await health.checkLiveness();
-
-            event.response.status = report.healthy ? 200 : 503;
-            event.response.headers.set('cache-control', 'no-store');
-
-            return { status: report.healthy ? 'UP' : 'DOWN' };
-        }));
-
         // Read by node-hub-api-adapter, which reports version and uptime (seconds) to the Hub.
         const pkg = JSON.parse(await fs.promises.readFile(path.join(PACKAGE_PATH, 'package.json'), { encoding: 'utf8' }));
 

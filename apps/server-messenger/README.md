@@ -98,7 +98,6 @@ The surface is kept compatible with the FLAME `flamesdk` (verified against
 | `GET /livez` | none | liveness: `200`, or `503` until startup finished (unauthenticated) |
 | `GET /readyz` | none | readiness: `503` until startup finished and from SIGTERM/SIGINT on (unauthenticated) |
 | `GET /healthz` | none | alias of `GET /livez`, kept for existing probes |
-| `GET /actuator/health` | none | `{ "status": "UP" }`, the Java broker's path, until PrivateAIM/node#56 |
 
 `message` is an opaque JSON payload relayed verbatim: the SDK round-trips its own envelope
 (`meta.id`, `sender`, …) inside it; the messenger never mints ids or wraps the payload. Inbound

@@ -351,17 +351,10 @@ describe('two nodes exchanging messages', () => {
         expect(platform.sent).toEqual([]);
     });
 
-    it.each([
-        ['/healthz', undefined],
-        ['/actuator/health', { status: 'UP' }],
-    ])('answers %s without a token', async (route, body) => {
-        const response = await a.request('GET', route, undefined, '');
+    it('answers /healthz without a token', async () => {
+        const response = await a.request('GET', '/healthz', undefined, '');
 
         expect(response.status).toBe(200);
-
-        if (body) {
-            expect(await response.json()).toEqual(body);
-        }
     });
 
     it('answers / with version and uptime without a token', async () => {
