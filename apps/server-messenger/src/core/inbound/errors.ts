@@ -5,12 +5,12 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
-import type { InboundFailureOutcome } from './types.ts';
+import type { InboundFailureOutcome } from './constants.ts';
 
 export class InboundProcessingError extends Error {
-    readonly outcome: InboundFailureOutcome;
+    readonly outcome: `${InboundFailureOutcome}`;
 
-    constructor(message: string, options: { outcome: InboundFailureOutcome, cause?: unknown }) {
+    constructor(message: string, options: { outcome: `${InboundFailureOutcome}`, cause?: unknown }) {
         super(message, { cause: options.cause });
         this.name = 'InboundProcessingError';
         this.outcome = options.outcome;

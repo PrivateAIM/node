@@ -19,7 +19,7 @@ const DEFAULT_CACHE_TTL_MS = 30_000;
 
 type CacheEntry = {
     participants: Promise<AnalysisParticipant[]>,
-    /** when the request was sent, in epoch milliseconds */
+    /** when the request was sent, from `performance.now()`: a wall clock can be set back */
     requestedAt: number
 };
 
@@ -67,11 +67,11 @@ export class ParticipantResolver implements IParticipantResolver {
     resolve(analysisId: string, options: { notBefore?: number } = {}): Promise<AnalysisParticipant[]> {
         const cached = this.cache?.get(analysisId);
 
-        if (cached && cached.requestedAt >= (options.notBefore ?? 0)) {
+        if (cached && cached.requestedAt > (options.notBefore ?? -1)) {
             return cached.participants;
         }
 
-        const entry: CacheEntry = { requestedAt: Date.now(), participants: this.fetch(analysisId) };
+        const entry: CacheEntry = { requestedAt: performance.now(), participants: this.fetch(analysisId) };
 
         const { cache } = this;
 

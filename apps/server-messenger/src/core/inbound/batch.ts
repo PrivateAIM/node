@@ -5,15 +5,16 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import { AnalysisNodeApprovalStatus } from '@privateaim/core-kit';
 import type { Message } from '@privateaim/messenger-kit';
 import type { AnalysisParticipant } from '../analysis/index.ts';
 import { NoSubscriberError, WebhookDeliveryError } from '../delivery/index.ts';
+import { InboundFailureOutcome } from './constants.ts';
 import { InboundProcessingError } from './errors.ts';
 import type {
     InboundBatchOptions,
     InboundBatchState,
     InboundDeliveryDeps,
-    InboundFailureOutcome,
 } from './types.ts';
 
 /** With the backoff below, the last attempt runs about 8.5 minutes after the first. */
@@ -180,7 +181,7 @@ export class InboundBatchProcessor {
 
     protected async processAnalysis(analysisId: string, messages: Message[], signal?: AbortSignal): Promise<string[]> {
         const finished: string[] = [];
-        const state: InboundBatchState = { startedAt: this.now() };
+        const state: InboundBatchState = { startedAt: performance.now() };
 
         this.busy.add(analysisId);
 
@@ -200,7 +201,7 @@ export class InboundBatchProcessor {
 
                 if (!outcome) {
                     finished.push(message.id);
-                } else if (outcome === 'stop') {
+                } else if (outcome !== InboundFailureOutcome.HOLD) {
                     // the next message would most likely fail the same way, after the same timeout
                     this.postpone(messages.slice(messages.indexOf(message) + 1));
 
@@ -215,30 +216,24 @@ export class InboundBatchProcessor {
     }
 
     /**
-     * Try one message. Answers `undefined` when it is finished (delivered or dropped),
-     * `hold` when it has to wait, `stop` when the rest of its analysis should wait too.
+     * Try one message. Answers `undefined` when it is finished (delivered or dropped), else why
+     * it is tried again.
      */
-    protected async attempt(message: Message, state: InboundBatchState): Promise<'hold' | 'stop' | undefined> {
+    protected async attempt(message: Message, state: InboundBatchState): Promise<`${InboundFailureOutcome}` | undefined> {
         try {
             await this.deliverMessage(message, state);
 
             return undefined;
         } catch (error) {
-            let outcome: InboundFailureOutcome = 'wait';
+            let outcome: `${InboundFailureOutcome}` = InboundFailureOutcome.WAIT;
 
             if (error instanceof NoSubscriberError) {
-                outcome = 'hold';
+                outcome = InboundFailureOutcome.HOLD;
             } else if (error instanceof InboundProcessingError) {
                 outcome = error.outcome;
             }
 
-            if (outcome === 'hold') {
-                this.hold(message, error, 'wait');
-
-                return 'hold';
-            }
-
-            if (outcome === 'drop') {
+            if (outcome === InboundFailureOutcome.DROP) {
                 this.drop(message, error);
 
                 return undefined;
@@ -246,7 +241,7 @@ export class InboundBatchProcessor {
 
             const attempts = (this.held.get(message.id)?.attempts ?? 0) + 1;
 
-            if (outcome === 'retry' && attempts >= this.maxAttempts) {
+            if (outcome === InboundFailureOutcome.RETRY && attempts >= this.maxAttempts) {
                 this.drop(message, error, attempts);
 
                 return undefined;
@@ -254,7 +249,7 @@ export class InboundBatchProcessor {
 
             this.hold(message, error, outcome);
 
-            return 'stop';
+            return outcome;
         }
     }
 
@@ -263,12 +258,13 @@ export class InboundBatchProcessor {
         this.deps.logger?.error(`Dropping inbound message ${message.id} after ${attempts} attempt(s): ${reasonOf(error)}`);
     }
 
-    protected hold(message: Message, error: unknown, outcome: 'retry' | 'wait'): void {
+    protected hold(message: Message, error: unknown, outcome: `${InboundFailureOutcome}`): void {
+        const isRetry = outcome === InboundFailureOutcome.RETRY;
         const entry = this.held.get(message.id);
-        const attempts = (entry?.attempts ?? 0) + (outcome === 'retry' ? 1 : 0);
-        const waits = (entry?.waits ?? 0) + (outcome === 'wait' ? 1 : 0);
+        const attempts = (entry?.attempts ?? 0) + (isRetry ? 1 : 0);
+        const waits = (entry?.waits ?? 0) + (isRetry ? 0 : 1);
 
-        if (outcome === 'retry') {
+        if (isRetry) {
             this.deps.logger?.warn(`Inbound message ${message.id} attempt ${attempts}/${this.maxAttempts} failed: ${reasonOf(error)}`);
         } else if (waits === 1) {
             this.deps.logger?.warn(`Holding inbound message ${message.id}: ${reasonOf(error)}`);
@@ -278,7 +274,7 @@ export class InboundBatchProcessor {
             attempts,
             waits,
             done: false,
-            retryAt: this.now() + (outcome === 'retry' ? backoff(attempts, RETRY_MAX_MS) : backoff(waits, WAIT_MAX_MS)),
+            retryAt: this.now() + (isRetry ? backoff(attempts, RETRY_MAX_MS) : backoff(waits, WAIT_MAX_MS)),
         });
     }
 
@@ -349,11 +345,11 @@ export class InboundBatchProcessor {
 
         // set by the sender, so it may be anything
         if (!analysisId || typeof analysisId !== 'string') {
-            throw new InboundProcessingError('message carries no analysisId metadata', { outcome: 'drop' });
+            throw new InboundProcessingError('message carries no analysisId metadata', { outcome: InboundFailureOutcome.DROP });
         }
 
         if (typeof message.data !== 'string') {
-            throw new InboundProcessingError('message carries no ciphertext payload', { outcome: 'drop' });
+            throw new InboundProcessingError('message carries no ciphertext payload', { outcome: InboundFailureOutcome.DROP });
         }
 
         await this.assertNotStopped(analysisId, message);
@@ -376,7 +372,7 @@ export class InboundBatchProcessor {
             await this.deps.delivery.deliver(analysisId, payload);
         } catch (error) {
             if (error instanceof WebhookDeliveryError) {
-                throw new InboundProcessingError('failed to deliver message to the analysis webhooks', { outcome: 'retry', cause: error });
+                throw new InboundProcessingError('failed to deliver message to the analysis webhooks', { outcome: InboundFailureOutcome.RETRY, cause: error });
             }
 
             throw error;
@@ -387,7 +383,7 @@ export class InboundBatchProcessor {
         const stoppedAt = await this.deps.delivery.getStoppedAt(analysisId);
 
         if (stoppedAt && new Date(message.createdAt) <= stoppedAt) {
-            throw new InboundProcessingError('message was sent before the analysis stopped on this node', { outcome: 'drop' });
+            throw new InboundProcessingError('message was sent before the analysis stopped on this node', { outcome: InboundFailureOutcome.DROP });
         }
     }
 
@@ -416,7 +412,7 @@ export class InboundBatchProcessor {
         try {
             return await this.openWith(current, analysisId, data);
         } catch (error) {
-            throw new InboundProcessingError('failed to decrypt or parse message payload', { outcome: 'drop', cause: error });
+            throw new InboundProcessingError('failed to decrypt or parse message payload', { outcome: InboundFailureOutcome.DROP, cause: error });
         }
     }
 
@@ -440,7 +436,7 @@ export class InboundBatchProcessor {
     ): Promise<AnalysisParticipant> {
         let sender = await this.findSender(analysisId, senderId);
 
-        if (sender?.approvalStatus !== 'approved') {
+        if (sender?.approvalStatus !== AnalysisNodeApprovalStatus.APPROVED) {
             sender = await this.findSender(analysisId, senderId, state.startedAt);
         }
 
@@ -453,15 +449,15 @@ export class InboundBatchProcessor {
         senderId: string,
     ): AnalysisParticipant {
         if (!sender) {
-            throw new InboundProcessingError(`sender '${senderId}' is not a participant of analysis '${analysisId}'`, { outcome: 'drop' });
+            throw new InboundProcessingError(`sender '${senderId}' is not a participant of analysis '${analysisId}'`, { outcome: InboundFailureOutcome.DROP });
         }
 
-        if (sender.approvalStatus === 'rejected') {
-            throw new InboundProcessingError(`sender '${senderId}' rejected analysis '${analysisId}'`, { outcome: 'drop' });
+        if (sender.approvalStatus === AnalysisNodeApprovalStatus.REJECTED) {
+            throw new InboundProcessingError(`sender '${senderId}' rejected analysis '${analysisId}'`, { outcome: InboundFailureOutcome.DROP });
         }
 
-        if (sender.approvalStatus !== 'approved') {
-            throw new InboundProcessingError(`sender '${senderId}' has not approved analysis '${analysisId}'`, { outcome: 'hold' });
+        if (sender.approvalStatus !== AnalysisNodeApprovalStatus.APPROVED) {
+            throw new InboundProcessingError(`sender '${senderId}' has not approved analysis '${analysisId}'`, { outcome: InboundFailureOutcome.HOLD });
         }
 
         return sender;
@@ -478,7 +474,7 @@ export class InboundBatchProcessor {
 
             return participants.find((participant) => participant.clientId === senderId);
         } catch (error) {
-            throw new InboundProcessingError('failed to resolve analysis participants', { outcome: 'wait', cause: error });
+            throw new InboundProcessingError('failed to resolve analysis participants', { outcome: InboundFailureOutcome.WAIT, cause: error });
         }
     }
 }
