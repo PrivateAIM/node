@@ -18,6 +18,7 @@ function node(over: Partial<CoreNode> = {}): CoreNode {
         type: 'default',
         clientId: 'client-1',
         publicKey: 'pubkey-1',
+        approvalStatus: 'approved',
         ...over,
     };
 }
@@ -48,6 +49,7 @@ describe('adapters/core/participant-resolver', () => {
                 type: 'aggregator', 
                 clientId: 'c2', 
                 publicKey: 'pk2', 
+                approvalStatus: null, 
             }),
         ]);
 
@@ -59,12 +61,14 @@ describe('adapters/core/participant-resolver', () => {
                 nodeType: 'default', 
                 clientId: 'c1', 
                 publicKey: 'pk1', 
+                approvalStatus: 'approved', 
             },
             {
                 nodeId: 'n2', 
                 nodeType: 'aggregator', 
                 clientId: 'c2', 
                 publicKey: 'pk2', 
+                approvalStatus: null, 
             },
         ]);
         expect(provider.calls).toEqual(['a1']);
@@ -119,6 +123,7 @@ describe('adapters/core/participant-resolver', () => {
             nodeType: 'default', 
             clientId: SELF_CLIENT_ID, 
             publicKey: 'pk-self', 
+            approvalStatus: 'approved', 
         });
     });
 

@@ -5,21 +5,27 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+import type { AnalysisNodeApprovalStatus } from '@privateaim/core-kit';
+
 /** A node participating in an analysis, addressable on the Hub by its node client. */
 export type AnalysisParticipant = {
     nodeId: string,
     nodeType: string,
     clientId: string,
     /** the node's ECDH public key (hex-encoded SPKI PEM) for node-to-node E2E crypto */
-    publicKey: string
+    publicKey: string,
+    /** `null` while the node has not decided */
+    approvalStatus: `${AnalysisNodeApprovalStatus}` | null
 };
 
-/** The slice of a server-core `Node` the messenger reads off the analysis-node relation. */
+/** What the messenger reads of an analysis-node: its `Node` and the approval. */
 export type CoreNode = {
     id: string,
     type: string,
     clientId: string | null,
-    publicKey: string | null
+    publicKey: string | null,
+    /** `null` while the node has not decided */
+    approvalStatus: `${AnalysisNodeApprovalStatus}` | null
 };
 
 /**
@@ -46,8 +52,8 @@ export interface IAnalysisClientLookup {
  * existing analysis-node API. Cacheable; kept off the Hub's hot path.
  */
 export interface IParticipantResolver {
-    /** `refresh` asks server-core again instead of answering from the cache. */
-    resolve(analysisId: string, options?: { refresh?: boolean }): Promise<AnalysisParticipant[]>;
+    /** `notBefore` (from `performance.now()`) asks server-core again unless the cached answer is newer. */
+    resolve(analysisId: string, options?: { notBefore?: number }): Promise<AnalysisParticipant[]>;
 
     resolveSelf(analysisId: string): Promise<AnalysisParticipant | undefined>;
 }

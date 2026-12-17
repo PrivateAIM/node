@@ -24,9 +24,11 @@
     },
     "dependencies": {
         "@authup/access": "^1.0.0-beta.79",
+        "@authup/kit": "^1.0.0-beta.79",
         "@authup/server-adapter-kit": "^1.0.0-beta.79",
         "@authup/server-config-kit": "^1.0.0-beta.79",
         "@privateaim/core-http-kit": "^0.24.1",
+        "@privateaim/core-kit": "^0.24.1",
         "@privateaim/errors": "^0.24.1",
         "@privateaim/kit": "^0.24.1",
         "@privateaim/messenger-http-kit": "^0.24.1",

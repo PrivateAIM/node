@@ -73,6 +73,12 @@ deliver → ack batch step in `core/inbound`, run by the `inbound-delivery` hubw
   waits until a retry is due.
 - Messages skipped because their analysis is busy hold back the later ones of that analysis until
   the next read from the start, which keeps them in order.
+- The sender is checked before the subscriptions: anyone with a Hub login can send to any node, and a
+  message without a subscriber is held, so junk would stay in the mailbox until it expires. A sender
+  that has not approved holds its own messages only; the outcome `wait` would let it stall the
+  approved ones.
+- `AnalysisNodeProvider` answers a malformed analysis id itself: server-core's 400 would read as an
+  outage and hold the message.
 - Only webhook failures count toward the drop limit. A message without a subscriber (peers send
   before this node's container has subscribed) or without a reachable server-core is held (#60).
 - Analyses are processed concurrently and the loop does not wait for a slow one, so a hanging

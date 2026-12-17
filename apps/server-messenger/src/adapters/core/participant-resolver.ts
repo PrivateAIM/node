@@ -17,6 +17,12 @@ const DEFAULT_CACHE_MAX = 256;
 
 const DEFAULT_CACHE_TTL_MS = 30_000;
 
+type CacheEntry = {
+    participants: Promise<AnalysisParticipant[]>,
+    /** when the request was sent, from `performance.now()`: a wall clock can be set back */
+    requestedAt: number
+};
+
 type ParticipantResolverContext = {
     provider: IAnalysisNodeProvider,
     /** this node's own authup client id (config.clientId) — used by {@link resolveSelf} */
@@ -41,7 +47,7 @@ export class ParticipantResolver implements IParticipantResolver {
 
     protected logger: Logger | undefined;
 
-    protected cache: LRUCache<string, Promise<AnalysisParticipant[]>> | undefined;
+    protected cache: LRUCache<string, CacheEntry> | undefined;
 
     constructor(ctx: ParticipantResolverContext) {
         this.provider = ctx.provider;
@@ -51,35 +57,35 @@ export class ParticipantResolver implements IParticipantResolver {
         const ttl = ctx.cacheTtlMs ?? DEFAULT_CACHE_TTL_MS;
 
         if (ttl > 0) {
-            this.cache = new LRUCache<string, Promise<AnalysisParticipant[]>>({
+            this.cache = new LRUCache<string, CacheEntry>({
                 max: Math.max(1, Math.floor(ctx.cacheMax ?? DEFAULT_CACHE_MAX)),
                 ttl,
             });
         }
     }
 
-    resolve(analysisId: string, options: { refresh?: boolean } = {}): Promise<AnalysisParticipant[]> {
-        const cached = options.refresh ? undefined : this.cache?.get(analysisId);
+    resolve(analysisId: string, options: { notBefore?: number } = {}): Promise<AnalysisParticipant[]> {
+        const cached = this.cache?.get(analysisId);
 
-        if (cached) {
-            return cached;
+        if (cached && cached.requestedAt > (options.notBefore ?? -1)) {
+            return cached.participants;
         }
 
-        const promise = this.fetch(analysisId);
+        const entry: CacheEntry = { requestedAt: performance.now(), participants: this.fetch(analysisId) };
 
         const { cache } = this;
 
         if (cache) {
             // evict a rejected fetch so a transient failure isn't cached for the TTL
-            promise.catch(() => {
-                if (cache.peek(analysisId) === promise) {
+            entry.participants.catch(() => {
+                if (cache.peek(analysisId) === entry) {
                     cache.delete(analysisId);
                 }
             });
-            cache.set(analysisId, promise);
+            cache.set(analysisId, entry);
         }
 
-        return promise;
+        return entry.participants;
     }
 
     async resolveSelf(analysisId: string): Promise<AnalysisParticipant | undefined> {
@@ -107,6 +113,7 @@ export class ParticipantResolver implements IParticipantResolver {
                 nodeType: node.type,
                 clientId: node.clientId,
                 publicKey: node.publicKey,
+                approvalStatus: node.approvalStatus,
             });
         }
 

@@ -11,6 +11,8 @@ import {
     it,
 } from 'vitest';
 import { InboundBatchProcessor } from '../../../../src/core/inbound/index.ts';
+import { ParticipantResolver } from '../../../../src/adapters/core/index.ts';
+import { FakeAnalysisNodeProvider } from '../../adapters/core/fake-analysis-node-provider.ts';
 import { FakeParticipantResolver } from '../messaging/fake-participant-resolver.ts';
 import { FakeInboundCryptoService } from './fake-crypto-service.ts';
 import { FakeDeliveryService } from './fake-delivery-service.ts';
@@ -208,7 +210,7 @@ describe('core/inbound/batch', () => {
 
         expect(hub.acked).toEqual([]);
         expect(processor.droppedCount).toBe(0);
-        // waiting costs neither a participant lookup nor a decryption
+        // waiting costs no decryption
         expect(crypto.openCalls).toEqual([]);
 
         delivery.unsubscribed.delete('a1');
@@ -322,6 +324,8 @@ describe('core/inbound/batch', () => {
     it.each([
         ['is missing from the cached participants', [SELF]],
         ['has changed its key since', [SELF, { ...SENDER, publicKey: 'pk-old' }]],
+        ['has approved since', [SELF, { ...SENDER, approvalStatus: null }]],
+        ['was rejected before', [SELF, { ...SENDER, approvalStatus: 'rejected' as const }]],
     ])('looks the sender up again when it %s', async (_name, outdated) => {
         const {
             crypto, 
@@ -403,5 +407,153 @@ describe('core/inbound/batch', () => {
 
         expect(await batch).toEqual(['msg-1']);
         expect(delivery.delivered).toEqual([]);
+    });
+
+    describe('sender check', () => {
+        it.each([
+            ['an unknown sender', { senderId: 'client-stranger' }],
+            ['an unknown analysis', { metadata: { analysisId: 'made-up' } }],
+        ])('drops a message of %s, also without a subscriber', async (_name, overrides) => {
+            const { delivery, processor } = setup();
+
+            delivery.unsubscribed.add('a1');
+            delivery.unsubscribed.add('made-up');
+
+            expect(await processor.processBatch([inboundMessage(overrides)])).toEqual(['msg-1']);
+            expect(processor.droppedCount).toBe(1);
+            expect(delivery.calls).toEqual([]);
+        });
+
+        it('drops a message whose analysis id is not a string', async () => {
+            const { hub, processor } = setup();
+            const metadata: Record<string, any> = { analysisId: { id: 'a1' } };
+
+            expect(await processor.processBatch([inboundMessage({ metadata })])).toEqual(['msg-1']);
+            expect(hub.acked).toEqual([['msg-1']]);
+        });
+
+        it.each([true, false])('drops a message of a node that rejected (subscribed: %s)', async (isSubscribed) => {
+            const {
+                delivery, 
+                processor, 
+                resolver, 
+            } = setup();
+
+            resolver.participantsByAnalysis.set('a1', [SELF, { ...SENDER, approvalStatus: 'rejected' }]);
+
+            if (!isSubscribed) {
+                delivery.unsubscribed.add('a1');
+            }
+
+            expect(await processor.processBatch([inboundMessage()])).toEqual(['msg-1']);
+            expect(delivery.calls).toEqual([]);
+        });
+
+        it('holds a message of a node that has not approved, then delivers it', async () => {
+            const {
+                clock,
+                delivery,
+                hub,
+                processor,
+                resolver,
+            } = setup();
+
+            resolver.participantsByAnalysis.set('a1', [SELF, { ...SENDER, approvalStatus: null }]);
+
+            for (let i = 0; i < 50; i += 1) {
+                await processor.processBatch([inboundMessage()]);
+                clock.now += 30_000;
+            }
+
+            expect(hub.acked).toEqual([]);
+            expect(processor.droppedCount).toBe(0);
+            expect(delivery.calls).toEqual([]);
+
+            resolver.participantsByAnalysis.set('a1', [SELF, SENDER]);
+
+            expect(await processor.processBatch([inboundMessage()])).toEqual(['msg-1']);
+            expect(delivery.delivered).toHaveLength(1);
+        });
+
+        it('delivers the messages of an approved node behind those of one that has not approved', async () => {
+            const { processor, resolver } = setup();
+
+            resolver.participantsByAnalysis.set('a1', [SELF, SENDER, {
+                ...SENDER,
+                nodeId: 'node-c',
+                clientId: 'client-c',
+                approvalStatus: null,
+            }]);
+
+            expect(await processor.processBatch([
+                inboundMessage({ id: 'open', senderId: 'client-c' }),
+                inboundMessage({ id: 'approved' }),
+            ])).toEqual(['approved']);
+        });
+
+        it('asks server-core once per analysis and batch, with and without a cached answer', async () => {
+            const hub = new FakeInboundHubClient();
+            const crypto = new FakeInboundCryptoService();
+            const provider = new FakeAnalysisNodeProvider();
+            const processor = new InboundBatchProcessor({
+                hub,
+                crypto,
+                resolver: new ParticipantResolver({ provider, selfClientId: SELF.clientId }),
+                delivery: new FakeDeliveryService(),
+            });
+            const strangers = (prefix: string) => Array.from({ length: 20 }, (_, i) => inboundMessage({
+                id: `${prefix}-${i}`,
+                senderId: `client-${i}`,
+            }));
+
+            provider.nodesByAnalysis.set('a1', [{
+                id: SENDER.nodeId,
+                type: SENDER.nodeType,
+                clientId: SENDER.clientId,
+                publicKey: SENDER.publicKey,
+                approvalStatus: 'approved',
+            }]);
+            crypto.undecryptable.add('cipher-bad');
+
+            await processor.processBatch([...strangers('first'), inboundMessage({ id: 'bad', data: 'cipher-bad' })]);
+
+            expect(processor.droppedCount).toBe(21);
+            expect(provider.calls).toEqual(['a1']);
+
+            // the cached answer is older than this batch now
+            await new Promise((resolve) => {
+                setTimeout(resolve, 5);
+            });
+            await processor.processBatch(strangers('second'));
+
+            expect(processor.droppedCount).toBe(41);
+            expect(provider.calls).toEqual(['a1', 'a1']);
+        });
+
+        it('holds a message without a subscriber while server-core is unreachable', async () => {
+            const {
+                clock,
+                delivery,
+                hub,
+                processor,
+                resolver,
+            } = setup();
+
+            delivery.unsubscribed.add('a1');
+            resolver.error = new Error('server-core unreachable');
+
+            for (let i = 0; i < 50; i += 1) {
+                await processor.processBatch([inboundMessage(), inboundMessage({ id: 'msg-2' })]);
+                clock.now += 30_000;
+            }
+
+            expect(hub.acked).toEqual([]);
+            expect(processor.droppedCount).toBe(0);
+
+            resolver.error = undefined;
+            delivery.unsubscribed.delete('a1');
+
+            expect(await processor.processBatch([inboundMessage(), inboundMessage({ id: 'msg-2' })])).toEqual(['msg-1', 'msg-2']);
+        });
     });
 });

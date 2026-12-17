@@ -13,12 +13,14 @@ export const SELF: AnalysisParticipant = {
     nodeType: 'default',
     clientId: 'client-self',
     publicKey: 'pk-self',
+    approvalStatus: 'approved',
 };
 export const SENDER: AnalysisParticipant = {
     nodeId: 'node-b',
     nodeType: 'default',
     clientId: 'client-b',
     publicKey: 'pk-b',
+    approvalStatus: 'approved',
 };
 
 /** The decrypted message object delivered to the webhook — the SDK's own envelope rides in `meta`. */
