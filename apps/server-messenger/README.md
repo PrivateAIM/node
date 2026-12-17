@@ -130,7 +130,7 @@ Hub's limit. Exchange larger data through the storage service (`send_intermediat
 `ghcr.io/privateaim/node` holds every app of this repository; `messenger cli start` is the
 default command. It runs as uid and gid 1000 and writes only to `/data`
 (`WRITABLE_DIRECTORY_PATH`), which needs a volume. Run one replica: the subscriptions live in
-that volume. Switching a site from the Java broker: [cutover runbook](../../docs/cutover-runbook.md).
+that volume.
 
 ## Scripts
 
