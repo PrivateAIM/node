@@ -180,7 +180,7 @@ export class InboundBatchProcessor {
 
     protected async processAnalysis(analysisId: string, messages: Message[], signal?: AbortSignal): Promise<string[]> {
         const finished: string[] = [];
-        const state: InboundBatchState = { isRefreshed: false };
+        const state: InboundBatchState = { startedAt: this.now() };
 
         this.busy.add(analysisId);
 
@@ -392,8 +392,8 @@ export class InboundBatchProcessor {
     }
 
     /**
-     * Decrypt and parse a payload with the sender's key. The key may be outdated, so the sender
-     * is looked up once more before giving up.
+     * Decrypt and parse a payload with the sender's key, looking the sender up once more before
+     * giving up.
      */
     protected async open(
         sender: AnalysisParticipant,
@@ -403,14 +403,12 @@ export class InboundBatchProcessor {
     ): Promise<unknown> {
         try {
             return await this.openWith(sender, analysisId, data);
-        } catch (error) {
-            if (state.isRefreshed) {
-                throw this.createOpenError(error);
-            }
+        } catch {
+            // the key may be outdated
         }
 
         const current = this.assertAccepted(
-            await this.findSender(analysisId, sender.clientId, state, true),
+            await this.findSender(analysisId, sender.clientId, state.startedAt),
             analysisId,
             sender.clientId,
         );
@@ -418,12 +416,8 @@ export class InboundBatchProcessor {
         try {
             return await this.openWith(current, analysisId, data);
         } catch (error) {
-            throw this.createOpenError(error);
+            throw new InboundProcessingError('failed to decrypt or parse message payload', { outcome: 'drop', cause: error });
         }
-    }
-
-    protected createOpenError(cause: unknown): InboundProcessingError {
-        return new InboundProcessingError('failed to decrypt or parse message payload', { outcome: 'drop', cause });
     }
 
     protected async openWith(sender: AnalysisParticipant, analysisId: string, data: string): Promise<unknown> {
@@ -444,10 +438,10 @@ export class InboundBatchProcessor {
         senderId: string,
         state: InboundBatchState,
     ): Promise<AnalysisParticipant> {
-        let sender = await this.findSender(analysisId, senderId, state);
+        let sender = await this.findSender(analysisId, senderId);
 
-        if (sender?.approvalStatus !== 'approved' && !state.isRefreshed) {
-            sender = await this.findSender(analysisId, senderId, state, true);
+        if (sender?.approvalStatus !== 'approved') {
+            sender = await this.findSender(analysisId, senderId, state.startedAt);
         }
 
         return this.assertAccepted(sender, analysisId, senderId);
@@ -477,15 +471,10 @@ export class InboundBatchProcessor {
     protected async findSender(
         analysisId: string,
         senderId: string,
-        state: InboundBatchState,
-        refresh = false,
+        notBefore?: number,
     ): Promise<AnalysisParticipant | undefined> {
-        if (refresh) {
-            state.isRefreshed = true;
-        }
-
         try {
-            const participants = await this.deps.resolver.resolve(analysisId, { refresh });
+            const participants = await this.deps.resolver.resolve(analysisId, { notBefore });
 
             return participants.find((participant) => participant.clientId === senderId);
         } catch (error) {

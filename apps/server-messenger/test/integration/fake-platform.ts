@@ -230,7 +230,7 @@ export class FakePlatform {
                     approvalStatus,
                     node: { ...node, type: 'default' },
                 })),
-                meta: {},
+                meta: { total: this.nodes.length },
             });
 
             return;

@@ -23,11 +23,19 @@ describe('adapters/core/analysis-node-provider', () => {
             handlers: {
                 'GET /analysis-nodes': () => ({
                     data: [
-                        { approvalStatus: 'approved', node: NODE },
-                        { approvalStatus: null, node: { ...NODE, id: 'n2' } },
-                        { approvalStatus: 'approved' },
+                        {
+                            id: 'e1',
+                            approvalStatus: 'approved',
+                            node: NODE,
+                        },
+                        {
+                            id: 'e2',
+                            approvalStatus: null,
+                            node: { ...NODE, id: 'n2' },
+                        },
+                        { id: 'e3', approvalStatus: 'approved' },
                     ],
-                    meta: {},
+                    meta: { total: 3 },
                 }),
             },
         });
@@ -48,7 +56,7 @@ describe('adapters/core/analysis-node-provider', () => {
             fallback: ({ url }) => {
                 requests.push(url);
 
-                return { data: [], meta: {} };
+                return { data: [], meta: { total: 0 } };
             },
         });
         const provider = new AnalysisNodeProvider({ client });
@@ -58,5 +66,49 @@ describe('adapters/core/analysis-node-provider', () => {
 
         await provider.list(ANALYSIS_ID);
         expect(requests).toHaveLength(1);
+    });
+
+    it('reads every page', async () => {
+        const entries = Array.from({ length: 120 }, (_, i) => ({
+            id: `e${i}`,
+            approvalStatus: 'approved',
+            node: { ...NODE, id: `n${i}` },
+        }));
+        const urls: string[] = [];
+        let served = 0;
+        const client = createFakeClient({
+            handlers: {
+                'GET /analysis-nodes': ({ url }) => {
+                    urls.push(decodeURIComponent(url));
+
+                    const data = entries.slice(served, served + 50);
+
+                    served += data.length;
+
+                    return { data, meta: { total: entries.length } };
+                },
+            },
+        });
+
+        const nodes = await new AnalysisNodeProvider({ client }).list(ANALYSIS_ID);
+
+        expect(nodes.map((node) => node.id)).toEqual(entries.map((entry) => entry.node.id));
+        expect(urls.map((url) => /page\[offset]=\d+/.exec(url)?.[0])).toEqual([
+            undefined,
+            'page[offset]=50',
+            'page[offset]=100',
+        ]);
+        expect(urls[0]).toContain('sort=createdAt');
+    });
+
+    it('rejects rather than answering an incomplete list', async () => {
+        const entry = {
+            id: 'e1',
+            approvalStatus: 'approved',
+            node: NODE,
+        };
+        const client = createFakeClient({ handlers: { 'GET /analysis-nodes': () => ({ data: [entry], meta: { total: 2 } }) } });
+
+        await expect(new AnalysisNodeProvider({ client }).list(ANALYSIS_ID)).rejects.toThrow('1 of 2');
     });
 });

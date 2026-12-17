@@ -11,6 +11,8 @@ import {
     it,
 } from 'vitest';
 import { InboundBatchProcessor } from '../../../../src/core/inbound/index.ts';
+import { ParticipantResolver } from '../../../../src/adapters/core/index.ts';
+import { FakeAnalysisNodeProvider } from '../../adapters/core/fake-analysis-node-provider.ts';
 import { FakeParticipantResolver } from '../messaging/fake-participant-resolver.ts';
 import { FakeInboundCryptoService } from './fake-crypto-service.ts';
 import { FakeDeliveryService } from './fake-delivery-service.ts';
@@ -489,28 +491,48 @@ describe('core/inbound/batch', () => {
             ])).toEqual(['approved']);
         });
 
-        it('refreshes the participants once per analysis and batch', async () => {
-            const {
-                crypto, 
-                processor, 
-                resolver, 
-            } = setup();
+        it('asks server-core once per analysis and batch, with and without a cached answer', async () => {
+            const hub = new FakeInboundHubClient();
+            const crypto = new FakeInboundCryptoService();
+            const provider = new FakeAnalysisNodeProvider();
+            const processor = new InboundBatchProcessor({
+                hub,
+                crypto,
+                resolver: new ParticipantResolver({ provider, selfClientId: SELF.clientId }),
+                delivery: new FakeDeliveryService(),
+            });
+            const strangers = (prefix: string) => Array.from({ length: 20 }, (_, i) => inboundMessage({
+                id: `${prefix}-${i}`,
+                senderId: `client-${i}`,
+            }));
 
+            provider.nodesByAnalysis.set('a1', [{
+                id: SENDER.nodeId,
+                type: SENDER.nodeType,
+                clientId: SENDER.clientId,
+                publicKey: SENDER.publicKey,
+                approvalStatus: 'approved',
+            }]);
             crypto.undecryptable.add('cipher-bad');
 
-            const strangers = Array.from({ length: 20 }, (_, i) => inboundMessage({ id: `stranger-${i}`, senderId: `client-${i}` }));
-
-            await processor.processBatch([...strangers, inboundMessage({ id: 'bad', data: 'cipher-bad' })]);
+            await processor.processBatch([...strangers('first'), inboundMessage({ id: 'bad', data: 'cipher-bad' })]);
 
             expect(processor.droppedCount).toBe(21);
-            expect(resolver.refreshes).toEqual(['a1']);
+            expect(provider.calls).toEqual(['a1']);
 
-            await processor.processBatch([inboundMessage({ id: 'next', senderId: 'client-x' })]);
-            expect(resolver.refreshes).toEqual(['a1', 'a1']);
+            // the cached answer is older than this batch now
+            await new Promise((resolve) => {
+                setTimeout(resolve, 5);
+            });
+            await processor.processBatch(strangers('second'));
+
+            expect(processor.droppedCount).toBe(41);
+            expect(provider.calls).toEqual(['a1', 'a1']);
         });
 
         it('holds a message without a subscriber while server-core is unreachable', async () => {
             const {
+                clock,
                 delivery,
                 hub,
                 processor,
@@ -520,9 +542,18 @@ describe('core/inbound/batch', () => {
             delivery.unsubscribed.add('a1');
             resolver.error = new Error('server-core unreachable');
 
-            expect(await processor.processBatch([inboundMessage()])).toEqual([]);
+            for (let i = 0; i < 50; i += 1) {
+                await processor.processBatch([inboundMessage(), inboundMessage({ id: 'msg-2' })]);
+                clock.now += 30_000;
+            }
+
             expect(hub.acked).toEqual([]);
             expect(processor.droppedCount).toBe(0);
+
+            resolver.error = undefined;
+            delivery.unsubscribed.delete('a1');
+
+            expect(await processor.processBatch([inboundMessage(), inboundMessage({ id: 'msg-2' })])).toEqual(['msg-1', 'msg-2']);
         });
     });
 });

@@ -44,6 +44,9 @@ export type InboundFailureOutcome = 'drop' | 'hold' | 'retry' | 'wait';
 
 /** State of one analysis within one batch. */
 export type InboundBatchState = {
-    /** whether the participants were read past the cache; newer than every message of the batch then */
-    isRefreshed: boolean
+    /**
+     * When work on it began, in epoch milliseconds. The batch was pulled before, so participants
+     * read since then are newer than all of its messages.
+     */
+    startedAt: number
 };

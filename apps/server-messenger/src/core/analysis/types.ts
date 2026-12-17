@@ -51,8 +51,8 @@ export interface IAnalysisClientLookup {
  * existing analysis-node API. Cacheable; kept off the Hub's hot path.
  */
 export interface IParticipantResolver {
-    /** `refresh` asks server-core again instead of answering from the cache. */
-    resolve(analysisId: string, options?: { refresh?: boolean }): Promise<AnalysisParticipant[]>;
+    /** `notBefore` (epoch milliseconds) asks server-core again when the cached answer is older. */
+    resolve(analysisId: string, options?: { notBefore?: number }): Promise<AnalysisParticipant[]>;
 
     resolveSelf(analysisId: string): Promise<AnalysisParticipant | undefined>;
 }

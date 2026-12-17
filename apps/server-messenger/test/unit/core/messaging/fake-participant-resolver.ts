@@ -13,22 +13,18 @@ export class FakeParticipantResolver implements IParticipantResolver {
 
     selfByAnalysis = new Map<string, AnalysisParticipant>();
 
-    /** what the cache still answers; a lookup with `refresh` ignores and clears it */
+    /** what the cache still answers; a lookup with `notBefore` ignores and clears it */
     outdatedByAnalysis = new Map<string, AnalysisParticipant[]>();
-
-    /** the analysis of every lookup with `refresh` */
-    refreshes: string[] = [];
 
     /** when set, every lookup rejects with it */
     error: Error | undefined;
 
-    resolve = async (analysisId: string, options: { refresh?: boolean } = {}): Promise<AnalysisParticipant[]> => {
+    resolve = async (analysisId: string, options: { notBefore?: number } = {}): Promise<AnalysisParticipant[]> => {
         if (this.error) {
             throw this.error;
         }
 
-        if (options.refresh) {
-            this.refreshes.push(analysisId);
+        if (options.notBefore !== undefined) {
             this.outdatedByAnalysis.delete(analysisId);
         }
 
