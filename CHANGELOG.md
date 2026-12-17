@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.3](https://github.com/PrivateAIM/node/compare/v0.1.2...v0.1.3) (2026-12-17)
+
+
+### Features
+
+* **server-messenger:** check the sender of an inbound message before holding it ([#87](https://github.com/PrivateAIM/node/issues/87)) ([90f038e](https://github.com/PrivateAIM/node/commit/90f038e2cd57b3670ea11f77a5171958adea3e7a))
+
 ## [0.1.2](https://github.com/PrivateAIM/node/compare/v0.1.1...v0.1.2) (2026-12-17)
 
 
