@@ -7,6 +7,8 @@
 
 import type { IContainer } from 'eldin';
 import type { IModule } from 'orkos';
+import fs from 'node:fs';
+import path from 'node:path';
 import { TokenVerifier } from '@authup/server-adapter-kit';
 import { Client } from 'hapic';
 import { App, defineCoreHandler, serve } from 'routup';
@@ -26,6 +28,7 @@ import {
 } from '@privateaim/server-http-kit';
 import { TokenPermissionGateway } from '../../../adapters/authz/index.ts';
 import { createPermissionEvaluatorFactory } from '../../../adapters/http/middleware/index.ts';
+import { PACKAGE_PATH } from '../../../constants.ts';
 import { ConfigInjectionKey } from '../config/constants.ts';
 import { createControllers } from './controller.ts';
 import type { HTTPServer } from './types.ts';
@@ -76,6 +79,14 @@ export class HTTPModule implements IModule {
 
             return { status: report.healthy ? 'UP' : 'DOWN' };
         }));
+
+        // Read by node-hub-api-adapter, which reports version and uptime (seconds) to the Hub.
+        const pkg = JSON.parse(await fs.promises.readFile(path.join(PACKAGE_PATH, 'package.json'), { encoding: 'utf8' }));
+
+        app.get('/', defineCoreHandler(() => ({
+            version: pkg.version,
+            uptime: Math.floor(process.uptime()),
+        })));
 
         const controllers = createControllers(container);
 

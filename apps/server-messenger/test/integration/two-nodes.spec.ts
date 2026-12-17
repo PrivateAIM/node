@@ -363,4 +363,14 @@ describe('two nodes exchanging messages', () => {
             expect(await response.json()).toEqual(body);
         }
     });
+
+    it('answers / with version and uptime without a token', async () => {
+        const response = await a.request('GET', '/', undefined, '');
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual({
+            version: expect.stringMatching(/^\d+\.\d+\.\d+/),
+            uptime: expect.any(Number),
+        });
+    });
 });

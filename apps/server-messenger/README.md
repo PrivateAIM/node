@@ -94,6 +94,7 @@ The surface is kept compatible with the FLAME `flamesdk` (verified against
 | `GET /analyses/:id/messages/subscriptions` | none | `{ data, meta: { total } }` |
 | `DELETE /analyses/:id/messages/subscriptions` | `{ webhookUrl }` | unregistered |
 | `DELETE /analyses/:id/messages/subscriptions` | none | `204`, the analysis stopped: every subscription removed, messages sent so far dropped |
+| `GET /` | none | `{ version, uptime }`, uptime in seconds (unauthenticated) |
 | `GET /livez` | none | liveness: `200`, or `503` until startup finished (unauthenticated) |
 | `GET /readyz` | none | readiness: `503` until startup finished and from SIGTERM/SIGINT on (unauthenticated) |
 | `GET /healthz` | none | alias of `GET /livez`, kept for existing probes |
