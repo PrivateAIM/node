@@ -17,19 +17,22 @@ const SELF: AnalysisParticipant = {
     nodeId: 'node-self', 
     nodeType: 'aggregator', 
     clientId: 'client-self', 
-    publicKey: 'pk-self', 
+    publicKey: 'pk-self',
+    approvalStatus: 'approved',
 };
 const NODE_B: AnalysisParticipant = {
     nodeId: 'node-b', 
     nodeType: 'default', 
     clientId: 'client-b', 
-    publicKey: 'pk-b', 
+    publicKey: 'pk-b',
+    approvalStatus: 'approved',
 };
 const NODE_C: AnalysisParticipant = {
     nodeId: 'node-c', 
     nodeType: 'default', 
     clientId: 'client-c', 
-    publicKey: 'pk-c', 
+    publicKey: 'pk-c',
+    approvalStatus: 'approved',
 };
 
 function setup() {

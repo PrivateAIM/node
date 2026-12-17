@@ -5,21 +5,26 @@
  * view the LICENSE file that was distributed with this source code.
  */
 
+/** Whether a node agreed to run an analysis; `null` while it has not decided. */
+export type AnalysisApprovalStatus = 'approved' | 'rejected' | null;
+
 /** A node participating in an analysis, addressable on the Hub by its node client. */
 export type AnalysisParticipant = {
     nodeId: string,
     nodeType: string,
     clientId: string,
     /** the node's ECDH public key (hex-encoded SPKI PEM) for node-to-node E2E crypto */
-    publicKey: string
+    publicKey: string,
+    approvalStatus: AnalysisApprovalStatus
 };
 
-/** The slice of a server-core `Node` the messenger reads off the analysis-node relation. */
+/** What the messenger reads of an analysis-node: its `Node` and the approval. */
 export type CoreNode = {
     id: string,
     type: string,
     clientId: string | null,
-    publicKey: string | null
+    publicKey: string | null,
+    approvalStatus: AnalysisApprovalStatus
 };
 
 /**

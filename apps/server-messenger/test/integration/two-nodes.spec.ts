@@ -200,6 +200,31 @@ describe('two nodes exchanging messages', () => {
         await vi.waitFor(() => expect(b.container.received).toEqual(['early']), { timeout: 5_000 });
     });
 
+    it('holds a message of a node that has not approved until it approves', async () => {
+        const sender = platform.nodes.find((node) => node.id === a.id)!;
+
+        sender.approvalStatus = null;
+        await subscribe(b);
+        await a.request('POST', messages, { recipients: [b.id], message: 'not approved yet' });
+        await new Promise((resolve) => {
+            setTimeout(resolve, 300);
+        });
+        expect(b.container.received).toEqual([]);
+        expect(platform.mailbox).toHaveLength(1);
+
+        sender.approvalStatus = 'approved';
+        await vi.waitFor(() => expect(b.container.received).toEqual(['not approved yet']), { timeout: 5_000 });
+    });
+
+    it('drops a message of a node that rejected, without a subscriber too', async () => {
+        platform.nodes.find((node) => node.id === a.id)!.approvalStatus = 'rejected';
+        await a.request('POST', messages, { recipients: [b.id], message: 'unwanted' });
+
+        expect(platform.sent).toHaveLength(1);
+        await vi.waitFor(() => expect(platform.mailbox).toEqual([]), { timeout: 5_000 });
+        expect(b.container.received).toEqual([]);
+    });
+
     it('keeps messages for a stopped run from the next run', async () => {
         const restarted = { recipients: [b.id], message: 'for the next run' };
 

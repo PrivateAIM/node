@@ -9,7 +9,12 @@ import type { Message } from '@privateaim/messenger-kit';
 import type { AnalysisParticipant } from '../analysis/index.ts';
 import { NoSubscriberError, WebhookDeliveryError } from '../delivery/index.ts';
 import { InboundProcessingError } from './errors.ts';
-import type { InboundBatchOptions, InboundDeliveryDeps } from './types.ts';
+import type {
+    InboundBatchOptions,
+    InboundBatchState,
+    InboundDeliveryDeps,
+    InboundFailureOutcome,
+} from './types.ts';
 
 /** With the backoff below, the last attempt runs about 8.5 minutes after the first. */
 const DEFAULT_MAX_ATTEMPTS = 10;
@@ -175,6 +180,7 @@ export class InboundBatchProcessor {
 
     protected async processAnalysis(analysisId: string, messages: Message[], signal?: AbortSignal): Promise<string[]> {
         const finished: string[] = [];
+        const state: InboundBatchState = { isRefreshed: false };
 
         this.busy.add(analysisId);
 
@@ -190,7 +196,7 @@ export class InboundBatchProcessor {
                     continue;
                 }
 
-                const outcome = entry?.done ? undefined : await this.attempt(message);
+                const outcome = entry?.done ? undefined : await this.attempt(message, state);
 
                 if (!outcome) {
                     finished.push(message.id);
@@ -212,19 +218,25 @@ export class InboundBatchProcessor {
      * Try one message. Answers `undefined` when it is finished (delivered or dropped),
      * `hold` when it has to wait, `stop` when the rest of its analysis should wait too.
      */
-    protected async attempt(message: Message): Promise<'hold' | 'stop' | undefined> {
+    protected async attempt(message: Message, state: InboundBatchState): Promise<'hold' | 'stop' | undefined> {
         try {
-            await this.deliverMessage(message);
+            await this.deliverMessage(message, state);
 
             return undefined;
         } catch (error) {
+            let outcome: InboundFailureOutcome = 'wait';
+
             if (error instanceof NoSubscriberError) {
+                outcome = 'hold';
+            } else if (error instanceof InboundProcessingError) {
+                outcome = error.outcome;
+            }
+
+            if (outcome === 'hold') {
                 this.hold(message, error, 'wait');
 
                 return 'hold';
             }
-
-            const outcome = error instanceof InboundProcessingError ? error.outcome : 'wait';
 
             if (outcome === 'drop') {
                 this.drop(message, error);
@@ -332,10 +344,11 @@ export class InboundBatchProcessor {
      * Decrypt one inbound message and deliver it to the analysis's webhooks. Rejects with a
      * `NoSubscriberError` or an {@link InboundProcessingError} naming the outcome.
      */
-    protected async deliverMessage(message: Message): Promise<void> {
+    protected async deliverMessage(message: Message, state: InboundBatchState): Promise<void> {
         const analysisId = message.metadata?.analysisId;
 
-        if (!analysisId) {
+        // set by the sender, so it may be anything
+        if (!analysisId || typeof analysisId !== 'string') {
             throw new InboundProcessingError('message carries no analysisId metadata', { outcome: 'drop' });
         }
 
@@ -345,14 +358,16 @@ export class InboundBatchProcessor {
 
         await this.assertNotStopped(analysisId, message);
 
-        // before any remote call: a stopped analysis may leave many messages waiting
+        // before the subscriptions: a message this node must not accept would wait for one otherwise
+        const sender = await this.requireSender(analysisId, message.senderId, state);
+
         const subscriptions = await this.deps.delivery.list(analysisId);
 
         if (subscriptions.length === 0) {
             throw new NoSubscriberError(analysisId);
         }
 
-        const payload = await this.open(analysisId, message.senderId, message.data);
+        const payload = await this.open(sender, analysisId, message.data, state);
 
         // again: the analysis may have stopped, and its next run subscribed, during the lookup
         await this.assertNotStopped(analysisId, message);
@@ -377,32 +392,38 @@ export class InboundBatchProcessor {
     }
 
     /**
-     * Decrypt and parse a payload with the sender's key. Participants are cached, so a sender
-     * that is unknown or whose key does not fit is looked up once more before giving up: it
-     * may have joined or changed its key just now.
+     * Decrypt and parse a payload with the sender's key. The key may be outdated, so the sender
+     * is looked up once more before giving up.
      */
-    protected async open(analysisId: string, senderId: string, data: string): Promise<unknown> {
-        const cached = await this.findSender(analysisId, senderId);
-
-        if (cached) {
-            try {
-                return await this.openWith(cached, analysisId, data);
-            } catch {
-                // the key may be outdated
-            }
-        }
-
-        const sender = await this.findSender(analysisId, senderId, true);
-
-        if (!sender) {
-            throw new InboundProcessingError(`sender '${senderId}' is not a participant of analysis '${analysisId}'`, { outcome: 'drop' });
-        }
-
+    protected async open(
+        sender: AnalysisParticipant,
+        analysisId: string,
+        data: string,
+        state: InboundBatchState,
+    ): Promise<unknown> {
         try {
             return await this.openWith(sender, analysisId, data);
         } catch (error) {
-            throw new InboundProcessingError('failed to decrypt or parse message payload', { outcome: 'drop', cause: error });
+            if (state.isRefreshed) {
+                throw this.createOpenError(error);
+            }
         }
+
+        const current = this.assertAccepted(
+            await this.findSender(analysisId, sender.clientId, state, true),
+            analysisId,
+            sender.clientId,
+        );
+
+        try {
+            return await this.openWith(current, analysisId, data);
+        } catch (error) {
+            throw this.createOpenError(error);
+        }
+    }
+
+    protected createOpenError(cause: unknown): InboundProcessingError {
+        return new InboundProcessingError('failed to decrypt or parse message payload', { outcome: 'drop', cause });
     }
 
     protected async openWith(sender: AnalysisParticipant, analysisId: string, data: string): Promise<unknown> {
@@ -414,8 +435,55 @@ export class InboundBatchProcessor {
         return JSON.parse(this.decoder.decode(plaintext));
     }
 
+    /**
+     * The participant that sent a message. Participants are cached, so a sender that is unknown
+     * or has not approved is looked up once more: it may have joined or approved just now.
+     */
+    protected async requireSender(
+        analysisId: string,
+        senderId: string,
+        state: InboundBatchState,
+    ): Promise<AnalysisParticipant> {
+        let sender = await this.findSender(analysisId, senderId, state);
+
+        if (sender?.approvalStatus !== 'approved' && !state.isRefreshed) {
+            sender = await this.findSender(analysisId, senderId, state, true);
+        }
+
+        return this.assertAccepted(sender, analysisId, senderId);
+    }
+
+    protected assertAccepted(
+        sender: AnalysisParticipant | undefined,
+        analysisId: string,
+        senderId: string,
+    ): AnalysisParticipant {
+        if (!sender) {
+            throw new InboundProcessingError(`sender '${senderId}' is not a participant of analysis '${analysisId}'`, { outcome: 'drop' });
+        }
+
+        if (sender.approvalStatus === 'rejected') {
+            throw new InboundProcessingError(`sender '${senderId}' rejected analysis '${analysisId}'`, { outcome: 'drop' });
+        }
+
+        if (sender.approvalStatus !== 'approved') {
+            throw new InboundProcessingError(`sender '${senderId}' has not approved analysis '${analysisId}'`, { outcome: 'hold' });
+        }
+
+        return sender;
+    }
+
     /** Map a sender client id to its participant entry via the analysis participant set. */
-    protected async findSender(analysisId: string, senderId: string, refresh = false): Promise<AnalysisParticipant | undefined> {
+    protected async findSender(
+        analysisId: string,
+        senderId: string,
+        state: InboundBatchState,
+        refresh = false,
+    ): Promise<AnalysisParticipant | undefined> {
+        if (refresh) {
+            state.isRefreshed = true;
+        }
+
         try {
             const participants = await this.deps.resolver.resolve(analysisId, { refresh });
 

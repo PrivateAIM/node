@@ -16,6 +16,9 @@ export class FakeParticipantResolver implements IParticipantResolver {
     /** what the cache still answers; a lookup with `refresh` ignores and clears it */
     outdatedByAnalysis = new Map<string, AnalysisParticipant[]>();
 
+    /** the analysis of every lookup with `refresh` */
+    refreshes: string[] = [];
+
     /** when set, every lookup rejects with it */
     error: Error | undefined;
 
@@ -25,6 +28,7 @@ export class FakeParticipantResolver implements IParticipantResolver {
         }
 
         if (options.refresh) {
+            this.refreshes.push(analysisId);
             this.outdatedByAnalysis.delete(analysisId);
         }
 

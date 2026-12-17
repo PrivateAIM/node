@@ -38,7 +38,14 @@ export class FakeDeliveryService implements IDeliveryService {
 
     unregisterAll = async (): Promise<void> => {};
 
-    getStoppedAt = async (analysisId: string): Promise<Date | undefined> => this.stops.get(analysisId);
+    getStoppedAt = async (analysisId: string): Promise<Date | undefined> => {
+        // as the sqlite store, which cannot bind anything else
+        if (typeof analysisId !== 'string') {
+            throw new TypeError('Provided value cannot be bound to SQLite parameter 1.');
+        }
+
+        return this.stops.get(analysisId);
+    };
 
     list = async (analysisId: string): Promise<WebhookSubscription[]> => (
         this.unsubscribed.has(analysisId) ? [] : [{ analysisId, webhookUrl: 'http://analysis/webhook' }]

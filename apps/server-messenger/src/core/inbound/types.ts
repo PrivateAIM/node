@@ -31,10 +31,19 @@ export type InboundBatchOptions = {
 /**
  * What becomes of a message that could not be delivered:
  *
- * - `drop`: it can never succeed (no `analysisId`, unknown sender, decrypt or parse error),
- *   or it was meant for a run of the analysis that has stopped.
+ * - `drop`: it can never succeed (no `analysisId`, decrypt or parse error), its sender takes no
+ *   part in the analysis or rejected it, or it was meant for a run of the analysis that has stopped.
+ * - `hold`: its sender has not approved the analysis yet. Only this message waits, the others of
+ *   its analysis go on. Tried again until the Hub expires it, never dropped here.
  * - `retry`: the webhook failed. Tried again up to the attempt limit, then dropped.
  * - `wait`: the cause is not the message and not its webhook (server-core is unreachable, the
- *   subscription store fails). Tried again until the Hub expires it, never dropped here.
+ *   subscription store fails). The rest of its analysis waits too. Tried again until the Hub
+ *   expires it, never dropped here.
  */
-export type InboundFailureOutcome = 'drop' | 'retry' | 'wait';
+export type InboundFailureOutcome = 'drop' | 'hold' | 'retry' | 'wait';
+
+/** State of one analysis within one batch. */
+export type InboundBatchState = {
+    /** whether the participants were read past the cache; newer than every message of the batch then */
+    isRefreshed: boolean
+};

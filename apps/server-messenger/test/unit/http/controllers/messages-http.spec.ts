@@ -25,6 +25,7 @@ const SELF: AnalysisParticipant = {
     nodeType: 'aggregator',
     clientId: 'client-self',
     publicKey: 'pk-self',
+    approvalStatus: 'approved',
 };
 
 const NODE_B: AnalysisParticipant = {
@@ -32,6 +33,7 @@ const NODE_B: AnalysisParticipant = {
     nodeType: 'default',
     clientId: 'client-b',
     publicKey: 'pk-b',
+    approvalStatus: 'approved',
 };
 
 /** The analysis owner: `FakeAnalysisClientLookup` maps analysis `a1` to `client-analysis`. */

@@ -26,7 +26,9 @@ const MAX_PULL_LIMIT = 100;
 export type FakeNode = {
     id: string, 
     clientId: string, 
-    publicKey: string 
+    publicKey: string,
+    /** default `approved` */
+    approvalStatus?: 'approved' | 'rejected' | null
 };
 
 function toBase64URL(input: Uint8Array): string {
@@ -222,7 +224,14 @@ export class FakePlatform {
 
         if (route === 'GET /analysis-nodes') {
             this.requireNode(request);
-            answer({ data: this.nodes.map((node) => ({ id: randomUUID(), node: { ...node, type: 'default' } })), meta: {} });
+            answer({
+                data: this.nodes.map(({ approvalStatus = 'approved', ...node }) => ({
+                    id: randomUUID(),
+                    approvalStatus,
+                    node: { ...node, type: 'default' },
+                })),
+                meta: {},
+            });
 
             return;
         }

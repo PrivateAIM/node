@@ -107,6 +107,7 @@ export class ParticipantResolver implements IParticipantResolver {
                 nodeType: node.type,
                 clientId: node.clientId,
                 publicKey: node.publicKey,
+                approvalStatus: node.approvalStatus,
             });
         }
 

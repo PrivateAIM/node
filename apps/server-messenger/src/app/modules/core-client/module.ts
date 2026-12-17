@@ -14,8 +14,8 @@ import {
     createAuthupClientAuthenticationHook,
     createAuthupClientTokenCreator,
 } from '@privateaim/server-kit';
-import type { IAnalysisClientLookup, IAnalysisNodeProvider } from '../../../core/analysis/index.ts';
-import { ParticipantResolver } from '../../../adapters/core/index.ts';
+import type { IAnalysisClientLookup } from '../../../core/analysis/index.ts';
+import { AnalysisNodeProvider, ParticipantResolver } from '../../../adapters/core/index.ts';
 import { ConfigInjectionKey } from '../config/constants.ts';
 import { CoreClientInjectionKey } from './constants.ts';
 
@@ -55,25 +55,8 @@ export class CoreClientModule implements IModule {
         authHook.attach(client);
         this.authHook = authHook;
 
-        // wrap the core client's analysis-node lookup behind the narrow provider port
-        const provider: IAnalysisNodeProvider = {
-            list: async (analysisId) => {
-                const response = await client.analysisNode.getMany({
-                    filters: { analysisId },
-                    relations: ['node'],
-                });
-
-                // `node` is typed non-null, but server-core may omit the relation
-                // (relation not honored / incomplete data); drop those so the
-                // resolver never dereferences an undefined node.
-                return response.data
-                    .map((entry) => entry.node)
-                    .filter((node): node is NonNullable<typeof node> => !!node);
-            },
-        };
-
         const resolver = new ParticipantResolver({
-            provider,
+            provider: new AnalysisNodeProvider({ client }),
             selfClientId: config.clientId,
             logger,
         });
